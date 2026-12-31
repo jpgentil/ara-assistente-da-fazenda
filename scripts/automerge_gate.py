@@ -2,7 +2,6 @@ import base64
 import json
 import os
 import sys
-import time
 from fnmatch import fnmatch
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -10,6 +9,7 @@ from urllib.request import Request, urlopen
 
 AUTOMERGE_LABEL = "automerge"
 REQUIRED_CHECKS = ("Check", "Analyze")
+REQUIRED_BASE = "main"
 NOTICE = (
     "Este pull request altera caminhos protegidos pelo CODEOWNERS. "
     "O label automerge foi removido. Precisa da revisão do João Paulo antes do merge."
@@ -30,7 +30,13 @@ def token() -> str:
     return value
 
 
-def request_json(method: str, url: str, payload: dict | None = None, allow_404: bool = False):
+def request_json(
+    method: str,
+    url: str,
+    payload: dict | None = None,
+    allow_404: bool = False,
+    allow_statuses: tuple[int, ...] = (),
+):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     headers = {
         "Accept": "application/vnd.github+json",
@@ -49,6 +55,12 @@ def request_json(method: str, url: str, payload: dict | None = None, allow_404: 
         body = exc.read().decode("utf-8")
         if allow_404 and exc.code == 404:
             return exc.code, {}, ""
+        if exc.code in allow_statuses:
+            try:
+                parsed = json.loads(body) if body else {}
+            except json.JSONDecodeError:
+                parsed = {"message": body}
+            return exc.code, parsed, ""
         fail(f"GitHub API {method} {url} failed: {exc.code} {body}")
         return exc.code, {}, ""
 
@@ -78,12 +90,8 @@ def graphql(query: str, variables: dict, allow_errors: bool = False) -> dict:
         {"query": query, "variables": variables},
     )
     if payload.get("errors") and not allow_errors:
-        fail(
-            "GitHub GraphQL failed. "
-            "Fix: turn on Allow auto-merge, then add the automerge label again. "
-            f"Details: {payload['errors']}"
-        )
-    return payload.get("data") or {}
+        fail(f"GitHub GraphQL failed. Details: {payload['errors']}")
+    return payload
 
 
 def parse_codeowners(text: str) -> list[str]:
@@ -184,22 +192,41 @@ def comment_once(repo: str, number: str) -> None:
     )
 
 
-def checks_ready(repo: str, sha: str) -> bool:
-    runs = paginate(f"{API}/repos/{repo}/commits/{sha}/check-runs?per_page=100")
-    states = {run["name"]: run.get("conclusion") for run in runs}
-    return all(states.get(name) == "success" for name in REQUIRED_CHECKS)
+def latest_check_runs(runs: list[dict]) -> dict[str, dict]:
+    latest: dict[str, dict] = {}
+    for run in runs:
+        name = run.get("name") or ""
+        stamp = run.get("completed_at") or run.get("started_at") or ""
+        previous = latest.get(name)
+        previous_stamp = ""
+        if previous is not None:
+            previous_stamp = previous.get("completed_at") or previous.get("started_at") or ""
+        if previous is None or stamp >= previous_stamp:
+            latest[name] = run
+    return latest
 
 
-def wait_for_checks(repo: str, sha: str) -> bool:
-    for _ in range(40):
-        if checks_ready(repo, sha):
-            return True
-        time.sleep(15)
-    return checks_ready(repo, sha)
+def required_check_state(runs: list[dict]) -> str:
+    latest = latest_check_runs(runs)
+    pending = False
+    for name in REQUIRED_CHECKS:
+        run = latest.get(name)
+        if run is None or run.get("status") != "completed":
+            pending = True
+            continue
+        if run.get("conclusion") != "success":
+            return "failed"
+    if pending:
+        return "pending"
+    return "success"
 
 
-def enable_squash_automerge(node_id: str) -> None:
-    graphql(
+def check_runs(repo: str, sha: str) -> list[dict]:
+    return paginate(f"{API}/repos/{repo}/commits/{sha}/check-runs?per_page=100")
+
+
+def enable_squash_automerge(node_id: str) -> bool:
+    payload = graphql(
         """
         mutation($id: ID!) {
           enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH}) {
@@ -208,7 +235,27 @@ def enable_squash_automerge(node_id: str) -> None:
         }
         """,
         {"id": node_id},
+        allow_errors=True,
     )
+    if payload.get("errors"):
+        print("Native auto-merge is not available yet.")
+        print(payload["errors"])
+        return False
+    return True
+
+
+def squash_merge(repo: str, number: str, sha: str) -> bool:
+    status, payload, _ = request_json(
+        "PUT",
+        f"{API}/repos/{repo}/pulls/{number}/merge",
+        {"merge_method": "squash", "sha": sha},
+        allow_statuses=(405, 409),
+    )
+    if status in (405, 409):
+        print("Pull request is not mergeable yet.")
+        print(payload.get("message") or payload)
+        return False
+    return bool(payload.get("merged"))
 
 
 def resolve_pr_number() -> str:
@@ -229,6 +276,21 @@ def resolve_pr_number() -> str:
     return ""
 
 
+def blocked_reason(pr: dict, repo: str) -> str:
+    head_repo = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
+    if head_repo != repo:
+        return "Fork pull requests never auto-merge."
+    if pr.get("state") != "open":
+        return "Pull request is not open."
+    if pr.get("draft"):
+        return "Draft pull requests never auto-merge."
+    if (pr.get("base") or {}).get("ref") != REQUIRED_BASE:
+        return "Pull request does not target main."
+    if AUTOMERGE_LABEL not in label_names(pr):
+        return "Pull request does not have the automerge label."
+    return ""
+
+
 def main() -> None:
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     if not repo:
@@ -239,15 +301,9 @@ def main() -> None:
         return
 
     pr = pr_payload(repo, number)
-    head_repo = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
-    if head_repo != repo:
-        print("Fork pull requests never auto-merge.")
-        return
-    if pr.get("state") != "open":
-        print("Pull request is not open.")
-        return
-    if AUTOMERGE_LABEL not in label_names(pr):
-        print("Pull request does not have the automerge label.")
+    reason = blocked_reason(pr, repo)
+    if reason:
+        print(reason)
         return
 
     base_sha = pr["base"]["sha"]
@@ -264,13 +320,35 @@ def main() -> None:
             print(path)
         return
 
-    if not wait_for_checks(repo, head_sha):
-        fail(
-            "Required checks Check and Analyze did not succeed. "
-            "Fix: wait for CI and CodeQL to pass, then rerun this workflow."
-        )
-    enable_squash_automerge(pr["node_id"])
-    print("Squash auto-merge enabled.")
+    state = required_check_state(check_runs(repo, head_sha))
+    if state == "failed":
+        print("Required checks Check and Analyze did not succeed. Not merging.")
+        return
+    if state == "pending":
+        if enable_squash_automerge(pr["node_id"]):
+            print("Required checks are still pending. Squash auto-merge enabled.")
+        else:
+            print("Required checks are still pending. Waiting for the next run.")
+        return
+
+    current = pr_payload(repo, number)
+    reason = blocked_reason(current, repo)
+    if reason:
+        print(reason)
+        return
+    if current["head"]["sha"] != head_sha:
+        print("Head SHA changed before merge. Waiting for the next run.")
+        return
+    if required_check_state(check_runs(repo, head_sha)) != "success":
+        print("Required checks changed before merge. Waiting for the next run.")
+        return
+    if current.get("mergeable") is not True:
+        print("Pull request is not mergeable yet.")
+        return
+    if squash_merge(repo, number, head_sha):
+        print("Squash merged.")
+        return
+    print("Pull request is not mergeable yet.")
 
 
 if __name__ == "__main__":
