@@ -1,0 +1,60 @@
+from datetime import date
+
+from django.test import SimpleTestCase
+
+from assistant.replies import (
+    confirmation,
+    format_kg,
+    format_money,
+    is_no,
+    is_yes,
+    parse_decimal_answer,
+    parse_int_answer,
+    prompt_for,
+)
+
+
+class ReplyHelperTests(SimpleTestCase):
+    def test_yes_and_no_variants(self):
+        self.assertTrue(is_yes("Sim."))
+        self.assertTrue(is_yes("pode salvar"))
+        self.assertTrue(is_no("Não!"))
+        self.assertTrue(is_no("nao"))
+        self.assertFalse(is_yes("talvez"))
+        self.assertFalse(is_no("sim"))
+
+    def test_money_and_weight_use_brazilian_format(self):
+        self.assertEqual(format_money("1900"), "R$ 1.900")
+        self.assertEqual(format_money("1900.5"), "R$ 1.900,50")
+        self.assertEqual(format_kg("412"), "412 kg")
+        self.assertEqual(format_kg("412.5"), "412,5 kg")
+
+    def test_decimal_and_integer_answers(self):
+        self.assertEqual(parse_decimal_answer("1.900 reais"), "1900")
+        self.assertEqual(parse_decimal_answer("412,5 kg"), "412.5")
+        self.assertIsNone(parse_decimal_answer("muito"))
+        self.assertIsNone(parse_decimal_answer("0"))
+        self.assertEqual(parse_int_answer("50 cabeças"), 50)
+        self.assertIsNone(parse_int_answer("nenhuma"))
+
+    def test_confirmation_repeats_understood_fields(self):
+        text = confirmation(
+            {
+                "intent": "weighing",
+                "fields": {
+                    "weighed_on": date(2026, 12, 30).isoformat(),
+                    "avg_weight_kg": "412",
+                    "heads_weighed": 50,
+                },
+            },
+            "Lote 1",
+        )
+        self.assertIn("Lote 1", text)
+        self.assertIn("30/12/2026", text)
+        self.assertIn("412 kg", text)
+        self.assertIn("50 cabeças", text)
+        self.assertIn("sim ou não", text)
+
+    def test_lot_prompt_uses_the_farm_lot_name(self):
+        self.assertEqual(prompt_for("lot_confirm", "Lote 1"), "Foi no Lote 1?")
+        self.assertEqual(prompt_for("heads_weighed"), "Quantas cabeças você pesou?")

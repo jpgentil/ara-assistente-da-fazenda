@@ -49,7 +49,13 @@ Testes:
 
 ```bash
 python manage.py test
+python manage.py test tests.unit
+python manage.py test tests.dynamic
 ```
+
+`tests.unit` cobre funções isoladas: datas, JSON da extração, respostas, adaptadores e regras de campos faltando.
+
+`tests.dynamic` sobe o servidor e conversa por HTTP com o webhook, o simulador e o endpoint do WhatsApp. Os testes de `herd` seguem os três exemplos da Fase 1 dentro do Django.
 
 ## Webhook interno
 

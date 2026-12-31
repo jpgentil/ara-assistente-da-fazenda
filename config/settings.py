@@ -26,6 +26,7 @@ INSTALLED_APPS = [
     "messaging",
     "assistant",
     "simulator",
+    "tests",
 ]
 
 MIDDLEWARE = [
