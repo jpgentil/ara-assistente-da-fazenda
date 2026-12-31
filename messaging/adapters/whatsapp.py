@@ -1,9 +1,3 @@
-"""Official WhatsApp Cloud API adapter.
-
-Phase 1 only translates Meta payloads into the internal message format.
-Sending replies through Meta is left for the official API hookup.
-"""
-
 from messaging.types import AudioInput, InternalMessage
 
 
@@ -51,5 +45,4 @@ class WhatsAppAdapter:
 
     @staticmethod
     def send_text(phone: str, text: str) -> None:
-        """Placeholder until the official API credentials are wired."""
         return None

@@ -26,6 +26,7 @@ DJANGO_DEBUG=0 \
   "${PYTHON}" manage.py check --deploy --fail-level WARNING
 "${PYTHON}" manage.py test
 "${PYTHON}" scripts/check_ci_hygiene.py
+"${PYTHON}" scripts/check_no_comments.py
 
 if command -v gitleaks >/dev/null 2>&1; then
   GITLEAKS=(gitleaks)

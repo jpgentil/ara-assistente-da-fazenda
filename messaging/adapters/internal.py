@@ -2,8 +2,6 @@ from messaging.types import AudioInput, InternalMessage
 
 
 class InternalAdapter:
-    """Parse the assistant's own webhook payload."""
-
     @staticmethod
     def parse(payload: dict) -> InternalMessage:
         external_id = str(payload.get("external_id") or "").strip()
