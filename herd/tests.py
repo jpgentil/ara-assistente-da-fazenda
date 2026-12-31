@@ -1,0 +1,224 @@
+from datetime import date
+from decimal import Decimal
+from unittest.mock import patch
+
+from django.core.management import call_command
+from django.test import Client, TestCase
+
+from assistant.service import handle_inbound
+from herd.models import Expense, Farm, FarmUser, Lot, Vaccination, Weighing
+from messaging.adapters import InternalAdapter, WhatsAppAdapter
+from messaging.models import InboundMessage
+
+PHONE = "5595991000001"
+TODAY = date(2026, 12, 30)
+
+
+def send(text, external_id, phone=PHONE, audio=None):
+    payload = {"external_id": external_id, "from_phone": phone, "text": text}
+    if audio:
+        payload["audio"] = audio
+        payload["text"] = ""
+    return handle_inbound(InternalAdapter.parse(payload), today=TODAY)
+
+
+class Phase1AssistantTests(TestCase):
+    def setUp(self):
+        call_command("seed_demo", verbosity=0)
+        self.lot = Lot.objects.get(code=1)
+
+    def test_weighing_example_asks_heads_then_saves_after_yes(self):
+        reply = send("Pesei o lote 1 hoje, deu média de 412 quilos", "w-1")
+        self.assertIn("Quantas cabeças", reply)
+        self.assertEqual(Weighing.objects.count(), 0)
+
+        reply = send("50", "w-2")
+        self.assertIn("412 kg", reply)
+        self.assertIn("Lote 1", reply)
+        self.assertIn("30/12/2026", reply)
+        self.assertIn("sim ou não", reply)
+        self.assertEqual(Weighing.objects.count(), 0)
+
+        reply = send("sim", "w-3")
+        self.assertEqual(reply, "Salvei a pesagem.")
+        weighing = Weighing.objects.get()
+        self.assertEqual(weighing.lot, self.lot)
+        self.assertEqual(weighing.farm, self.lot.farm)
+        self.assertEqual(weighing.weighed_on, TODAY)
+        self.assertEqual(weighing.avg_weight_kg, Decimal("412"))
+        self.assertEqual(weighing.heads_weighed, 50)
+
+    def test_expense_example_asks_missing_fields_then_saves(self):
+        reply = send("Comprei 20 sacos de sal, 1.900 reais, vence dia 10", "e-1")
+        self.assertIn("Lote 1", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+
+        reply = send("sim", "e-2")
+        self.assertIn("data da compra", reply)
+
+        reply = send("hoje", "e-3")
+        self.assertIn("já foi paga", reply)
+
+        reply = send("não", "e-4")
+        self.assertIn("sal", reply)
+        self.assertIn("R$ 1.900", reply)
+        self.assertIn("10/01/2027", reply)
+        self.assertIn("ainda não paga", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+
+        reply = send("sim", "e-5")
+        self.assertEqual(reply, "Salvei a despesa.")
+        expense = Expense.objects.get()
+        self.assertEqual(expense.lot, self.lot)
+        self.assertEqual(expense.farm, self.lot.farm)
+        self.assertEqual(expense.category, "sal")
+        self.assertEqual(expense.amount, Decimal("1900"))
+        self.assertEqual(expense.spent_on, TODAY)
+        self.assertEqual(expense.due_on, date(2027, 1, 10))
+        self.assertFalse(expense.paid)
+
+    def test_vaccine_example_confirms_then_saves(self):
+        reply = send(
+            "Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias",
+            "v-1",
+        )
+        self.assertIn("clostridiose", reply)
+        self.assertIn("29/12/2026", reply)
+        self.assertIn("28/01/2027", reply)
+        self.assertEqual(Vaccination.objects.count(), 0)
+
+        reply = send("sim", "v-2")
+        self.assertEqual(reply, "Salvei a vacina.")
+        vaccine = Vaccination.objects.get()
+        self.assertEqual(vaccine.product, "clostridiose")
+        self.assertEqual(vaccine.applied_on, date(2026, 12, 29))
+        self.assertEqual(vaccine.next_dose_on, date(2027, 1, 28))
+        self.assertEqual(vaccine.farm, self.lot.farm)
+
+    def test_no_asks_for_correction_and_does_not_save(self):
+        send("Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias", "c-1")
+        reply = send("não", "c-2")
+        self.assertIn("Não salvei", reply)
+        self.assertIn("corrigir", reply)
+        self.assertEqual(Vaccination.objects.count(), 0)
+
+        reply = send(
+            "Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 45 dias",
+            "c-3",
+        )
+        self.assertIn("12/02/2027", reply)
+        self.assertEqual(Vaccination.objects.count(), 0)
+
+        send("sim", "c-4")
+        vaccine = Vaccination.objects.get()
+        self.assertEqual(vaccine.next_dose_on, date(2027, 2, 12))
+        self.assertEqual(Vaccination.objects.count(), 1)
+
+    def test_missing_lot_is_asked_and_nothing_is_invented(self):
+        reply = send("Pesei hoje, deu média de 400 quilos", "m-1")
+        self.assertIn("Lote 1", reply)
+        self.assertEqual(Weighing.objects.count(), 0)
+        message = InboundMessage.objects.get(external_id="m-1")
+        self.assertEqual(message.status, InboundMessage.Status.NEEDS_INFO)
+
+        reply = send("não", "m-2")
+        self.assertIn("De qual lote", reply)
+        self.assertEqual(Weighing.objects.count(), 0)
+
+    def test_duplicate_external_id_does_not_create_two_records(self):
+        first = send(
+            "Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias",
+            "dup-1",
+        )
+        second = send(
+            "Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias",
+            "dup-1",
+        )
+        self.assertEqual(first, second)
+        self.assertEqual(InboundMessage.objects.filter(external_id="dup-1").count(), 1)
+
+        send("sim", "dup-2")
+        again = send("sim", "dup-2")
+        self.assertEqual(again, "Salvei a vacina.")
+        self.assertEqual(Vaccination.objects.count(), 1)
+        self.assertEqual(InboundMessage.objects.filter(external_id="dup-2").count(), 1)
+
+    def test_audio_uses_fake_transcription(self):
+        reply = send(
+            "",
+            "a-1",
+            audio={
+                "id": "audio-vaccine",
+                "mime_type": "audio/ogg",
+            },
+        )
+        self.assertIn("clostridiose", reply)
+        message = InboundMessage.objects.get(external_id="a-1")
+        self.assertIn("clostridiose", message.transcription)
+
+    def test_records_stay_on_the_user_farm(self):
+        other = Farm.objects.create(name="Outra Fazenda")
+        FarmUser.objects.create(farm=other, name="Outro", phone="5595991000002")
+        Lot.objects.create(
+            farm=other,
+            name="Lote 1",
+            code=1,
+            head_count=10,
+            entry_date=date(2026, 9, 1),
+            entry_avg_weight_kg=Decimal("300"),
+        )
+        send(
+            "Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias",
+            "farm-1",
+            phone="5595991000002",
+        )
+        send("sim", "farm-2", phone="5595991000002")
+        vaccine = Vaccination.objects.get()
+        self.assertEqual(vaccine.farm, other)
+        self.assertEqual(Weighing.objects.filter(farm=self.lot.farm).count(), 0)
+
+
+class WebhookTests(TestCase):
+    def setUp(self):
+        call_command("seed_demo", verbosity=0)
+        self.client = Client()
+
+    def test_internal_webhook_returns_reply(self):
+        with patch("assistant.clock.today", return_value=TODAY):
+            response = self.client.post(
+                "/webhooks/messages",
+                data={
+                    "external_id": "hook-1",
+                    "from_phone": PHONE,
+                    "text": "Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias",
+                },
+                content_type="application/json",
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("clostridiose", response.json()["reply"])
+
+    def test_whatsapp_adapter_maps_text_message(self):
+        payload = {
+            "entry": [
+                {
+                    "changes": [
+                        {
+                            "value": {
+                                "messages": [
+                                    {
+                                        "id": "wamid.1",
+                                        "from": PHONE,
+                                        "type": "text",
+                                        "text": {"body": "Pesei o lote 1 hoje, deu média de 412 quilos"},
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+        messages = WhatsAppAdapter.parse_messages(payload)
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0].external_id, "wamid.1")
+        self.assertEqual(messages[0].text, "Pesei o lote 1 hoje, deu média de 412 quilos")
