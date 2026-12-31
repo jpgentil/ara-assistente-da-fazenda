@@ -1,3 +1,4 @@
+import hmac
 import json
 
 from django.conf import settings
@@ -13,12 +14,18 @@ def _unauthorized():
     return JsonResponse({"error": "unauthorized"}, status=401)
 
 
+def _tokens_match(provided: str, expected: str) -> bool:
+    if not expected:
+        return False
+    return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+
+
 def _check_token(request) -> bool:
     expected = settings.WEBHOOK_TOKEN
     if not expected:
         return True
-    provided = request.headers.get("X-Webhook-Token") or request.GET.get("token") or ""
-    return provided == expected
+    provided = request.headers.get("X-Webhook-Token") or ""
+    return _tokens_match(provided, expected)
 
 
 @csrf_exempt
@@ -41,9 +48,10 @@ def internal_webhook(request):
 def whatsapp_webhook(request):
     if request.method == "GET":
         mode = request.GET.get("hub.mode")
-        token = request.GET.get("hub.verify_token")
+        token = request.GET.get("hub.verify_token") or ""
         challenge = request.GET.get("hub.challenge", "")
-        if mode == "subscribe" and token and token == settings.WHATSAPP_VERIFY_TOKEN:
+        expected = settings.WHATSAPP_VERIFY_TOKEN
+        if mode == "subscribe" and _tokens_match(token, expected):
             return HttpResponse(challenge)
         return HttpResponse("forbidden", status=403)
 

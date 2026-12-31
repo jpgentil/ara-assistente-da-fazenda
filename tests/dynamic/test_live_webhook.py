@@ -137,7 +137,9 @@ class LiveWebhookTests(LiveServerTestCase):
         self.assertEqual(status, 400)
         self.assertEqual(body["error"], "invalid payload")
 
-        status, body = self.post_message("live-unknown", "Pesei o lote 1 hoje", phone="5500000000000")
+        status, body = self.post_message(
+            "live-unknown", "Pesei o lote 1 hoje", phone="5500000000000"
+        )
         self.assertEqual(status, 200)
         self.assertIn("Não encontrei este telefone", body["reply"])
         self.assertEqual(Weighing.objects.count(), 0)

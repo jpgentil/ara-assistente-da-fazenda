@@ -8,11 +8,11 @@ from extraction.factory import get_extractor
 from extraction.fake import FakeExtractor
 from extraction.openai_provider import OpenAIExtractor
 from extraction.schema import ExtractionError
+from messaging.types import AudioInput
 from transcription.base import TranscriptionError
 from transcription.factory import get_transcriber
 from transcription.fake import FakeTranscriber
 from transcription.whisper import WhisperTranscriber
-from messaging.types import AudioInput
 
 
 class ProviderFactoryTests(SimpleTestCase):
@@ -64,7 +64,7 @@ class OpenAIExtractorTests(SimpleTestCase):
             def __exit__(self, *args):
                 return False
 
-        with patch("extraction.openai_provider.urllib.request.urlopen", return_value=FakeResponse()):
+        with patch("extraction.openai_provider.urlopen_https", return_value=FakeResponse()):
             result = OpenAIExtractor().extract(
                 "Pesei o lote 1, média 412",
                 date(2026, 12, 30),

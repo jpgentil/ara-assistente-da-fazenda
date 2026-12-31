@@ -60,15 +60,22 @@ def handle_inbound(message: InternalMessage, today: date | None = None) -> str:
 
     reply = _process(inbound, message, today)
     inbound.reply_text = reply
-    inbound.save(update_fields=["reply_text", "status", "farm", "farm_user", "transcription", "original_text"])
+    inbound.save(
+        update_fields=[
+            "reply_text",
+            "status",
+            "farm",
+            "farm_user",
+            "transcription",
+            "original_text",
+        ]
+    )
     return reply
 
 
 def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> str:
     user = (
-        FarmUser.objects.select_related("farm")
-        .filter(phone=inbound.phone, is_active=True)
-        .first()
+        FarmUser.objects.select_related("farm").filter(phone=inbound.phone, is_active=True).first()
     )
     if user is None:
         inbound.status = InboundMessage.Status.IGNORED
@@ -107,7 +114,9 @@ def _lot_by_code(user: FarmUser, code) -> Lot | None:
     return Lot.objects.filter(farm=user.farm, code=int(code)).first()
 
 
-def _advance(conversation: Conversation, user: FarmUser, inbound: InboundMessage, text: str, today: date) -> str:
+def _advance(
+    conversation: Conversation, user: FarmUser, inbound: InboundMessage, text: str, today: date
+) -> str:
     if conversation.state == Conversation.State.CONFIRMING:
         return _handle_confirmation(conversation, user, inbound, text)
     if conversation.state == Conversation.State.CORRECTING:

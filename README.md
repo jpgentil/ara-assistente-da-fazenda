@@ -25,7 +25,7 @@ As fases de aviso diário, resumo semanal e painel web ainda não entram aqui.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 cp .env.example .env
 python manage.py migrate
 python manage.py seed_demo
@@ -45,9 +45,12 @@ Simulador no terminal:
 python manage.py simulate
 ```
 
-Testes:
+Testes e checagens:
 
 ```bash
+./scripts/install_gitleaks.sh
+export PATH="/tmp/gitleaks-bin:$PATH"
+./scripts/check.sh
 python manage.py test
 python manage.py test tests.unit
 python manage.py test tests.dynamic
@@ -57,7 +60,7 @@ python manage.py test tests.dynamic
 
 `tests.dynamic` sobe o servidor e conversa por HTTP com o webhook, o simulador e o endpoint do WhatsApp. Os testes de `herd` seguem os três exemplos da Fase 1 dentro do Django.
 
-No GitHub, o workflow `.github/workflows/tests.yml` roda `python manage.py test` em cada pull request e em cada push na `main`.
+No GitHub, o workflow `.github/workflows/ci.yml` roda `./scripts/check.sh` em cada pull request e em cada push na `main`.
 
 ## Webhook interno
 

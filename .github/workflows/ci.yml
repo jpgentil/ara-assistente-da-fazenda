@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Install gitleaks
+        run: ./scripts/install_gitleaks.sh /tmp/gitleaks-bin
+
+      - name: Run the same checks as local development
+        env:
+          DJANGO_SECRET_KEY: ci-only-not-a-secret
+          DJANGO_DEBUG: "1"
+          EXTRACTION_PROVIDER: fake
+          TRANSCRIPTION_PROVIDER: fake
+        run: |
+          export PATH="/tmp/gitleaks-bin:${PATH}"
+          ./scripts/check.sh

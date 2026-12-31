@@ -61,9 +61,7 @@ class Conversation(models.Model):
         related_name="conversation",
         verbose_name="usuário",
     )
-    state = models.CharField(
-        "estado", max_length=32, choices=State.choices, default=State.IDLE
-    )
+    state = models.CharField("estado", max_length=32, choices=State.choices, default=State.IDLE)
     draft = models.JSONField("rascunho", default=dict, blank=True)
     pending_field = models.CharField("campo pendente", max_length=40, blank=True)
     source_message = models.ForeignKey(
