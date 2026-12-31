@@ -33,7 +33,7 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
-Abra `http://127.0.0.1:8000/` para o simulador.
+Com o servidor no ar, abra `http://127.0.0.1:8000/` para o simulador.
 
 Telefone de teste: `5595991000001`
 
