@@ -1,0 +1,16 @@
+/.github/ @jpgentil
+/AGENTS.md @jpgentil
+/config/ @jpgentil
+/herd/ @jpgentil
+/messaging/ @jpgentil
+/assistant/ @jpgentil
+/extraction/ @jpgentil
+/transcription/ @jpgentil
+/scripts/ @jpgentil
+/tests/ @jpgentil
+/requirements.txt @jpgentil
+/requirements-dev.txt @jpgentil
+/pyproject.toml @jpgentil
+/.gitleaks.toml @jpgentil
+/.env.example @jpgentil
+/manage.py @jpgentil
