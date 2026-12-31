@@ -57,6 +57,8 @@ python manage.py test tests.dynamic
 
 `tests.dynamic` sobe o servidor e conversa por HTTP com o webhook, o simulador e o endpoint do WhatsApp. Os testes de `herd` seguem os três exemplos da Fase 1 dentro do Django.
 
+No GitHub, o workflow `.github/workflows/tests.yml` roda `python manage.py test` em cada pull request e em cada push na `main`.
+
 ## Webhook interno
 
 ```bash
