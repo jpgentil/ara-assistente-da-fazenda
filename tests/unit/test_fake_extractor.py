@@ -1,0 +1,54 @@
+from datetime import date
+
+from django.test import SimpleTestCase
+
+from extraction.fake import FakeExtractor
+
+TODAY = date(2026, 12, 30)
+LOTS = [{"code": 1, "name": "Lote 1"}]
+
+
+class FakeExtractorTests(SimpleTestCase):
+    def setUp(self):
+        self.extractor = FakeExtractor()
+
+    def extract(self, text):
+        return self.extractor.extract(text, TODAY, LOTS)
+
+    def test_weighing_example_does_not_invent_heads(self):
+        result = self.extract("Pesei o lote 1 hoje, deu média de 412 quilos")
+        self.assertEqual(result.intent, "weighing")
+        self.assertEqual(result.fields["lot_code"], 1)
+        self.assertEqual(result.fields["weighed_on"], "2026-12-30")
+        self.assertEqual(result.fields["avg_weight_kg"], "412")
+        self.assertNotIn("heads_weighed", result.fields)
+
+    def test_expense_example_does_not_invent_lot_date_or_paid(self):
+        result = self.extract("Comprei 20 sacos de sal, 1.900 reais, vence dia 10")
+        self.assertEqual(result.intent, "expense")
+        self.assertEqual(result.fields["amount"], "1900")
+        self.assertEqual(result.fields["category"], "sal")
+        self.assertEqual(result.fields["due_on"], "2027-01-10")
+        self.assertNotIn("lot_code", result.fields)
+        self.assertNotIn("spent_on", result.fields)
+        self.assertNotIn("paid", result.fields)
+
+    def test_vaccine_example_resolves_relative_dates(self):
+        result = self.extract(
+            "Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias"
+        )
+        self.assertEqual(result.intent, "vaccination")
+        self.assertEqual(result.fields["product"], "clostridiose")
+        self.assertEqual(result.fields["applied_on"], "2026-12-29")
+        self.assertEqual(result.fields["next_dose_on"], "2027-01-28")
+
+    def test_unknown_text_stays_unknown(self):
+        result = self.extract("bom dia")
+        self.assertEqual(result.intent, "unknown")
+        self.assertEqual(result.fields, {})
+
+    def test_missing_lot_is_left_empty(self):
+        result = self.extract("Pesei hoje, deu média de 400 quilos")
+        self.assertEqual(result.intent, "weighing")
+        self.assertNotIn("lot_code", result.fields)
+        self.assertEqual(result.fields["avg_weight_kg"], "400")
