@@ -23,3 +23,14 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | Auto-merge only with label `automerge`, never on forks, never on CODEOWNERS paths | `.github/workflows/automerge.yml` and `scripts/automerge_gate.py` |
 | Auto-merge waits for `Check` and `Analyze` | `scripts/automerge_gate.py` |
 | Do not push to `main` | Repository process; this file does not grant merge rights |
+| Strip comments before finishing | `.cursor/skills/no-comments/SKILL.md` and `.cursor/skills/comment-sicko/SKILL.md` |
+| Turn a repeated mistake into a check | `.cursor/skills/correct/SKILL.md` |
+| Fix a bug with a failing test first | `.cursor/skills/tdd/SKILL.md` |
+| Adversarial review keeps only proven findings | `.cursor/skills/interrogate/SKILL.md` |
+| Prove the change on the real artifact | `.cursor/skills/principle-prove-it-works/SKILL.md` and `.cursor/skills/ara-verify/SKILL.md` |
+| Parse external data at the boundary | `.cursor/skills/principle-type-system-discipline/SKILL.md` and `.cursor/skills/principle-boundary-discipline/SKILL.md` |
+| Tests assert observable behavior | `.cursor/skills/principle-test-behavior-not-implementation/SKILL.md` |
+| Stack work in checkable units | `.cursor/skills/principle-sequence-verifiable-units/SKILL.md` |
+| Encode a repeated lesson as a check | `.cursor/skills/principle-encode-lessons-in-structure/SKILL.md` |
+| Fix the root cause | `.cursor/skills/principle-fix-root-causes/SKILL.md` |
+| Duplicate inbound messages stay idempotent | `.cursor/skills/principle-make-operations-idempotent/SKILL.md` |
