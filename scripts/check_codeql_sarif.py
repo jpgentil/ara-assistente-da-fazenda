@@ -34,7 +34,7 @@ def main() -> None:
     if not root.is_dir():
         fail(
             f"Missing CodeQL output directory {root}. "
-            "Fix: rerun the CodeQL workflow and keep upload disabled until code scanning is on."
+            "Fix: rerun the CodeQL workflow and keep the SARIF output directory."
         )
     sarif_files = sorted(root.glob("*.sarif"))
     if not sarif_files:

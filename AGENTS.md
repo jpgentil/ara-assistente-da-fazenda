@@ -16,7 +16,7 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | Dependency vulnerabilities | `pip-audit -r requirements.txt` |
 | Django production settings | `manage.py check --deploy --fail-level WARNING` with `DJANGO_DEBUG=0` |
 | Workflow least privilege and pinned actions | `scripts/check_ci_hygiene.py` |
-| CodeQL on pull requests | `.github/workflows/codeql.yml` and `scripts/check_codeql_sarif.py` |
+| CodeQL on pull requests, pushes to `main`, and the weekly schedule; findings fail `Analyze` and appear in Security | `.github/workflows/codeql.yml` and `scripts/check_codeql_sarif.py` |
 | No comments or explanatory docstrings in code, templates, YAML, TOML, shell, JS, or CSS | `scripts/check_no_comments.py` |
 | Sensitive paths need review from `@jpgentil` | `.github/CODEOWNERS` plus branch protection `Require review from Code Owners` |
 | Review automation comments every PR and adds `automerge` only when the diff misses CODEOWNERS paths | `docs/automacao-desenvolvimento.md` |
