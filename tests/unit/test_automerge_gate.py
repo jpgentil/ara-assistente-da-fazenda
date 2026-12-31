@@ -13,6 +13,11 @@ class AutomergeGateTests(SimpleTestCase):
         self.assertTrue(pattern_matches("/config/settings.py", "config/settings.py"))
         self.assertFalse(pattern_matches("/config/settings.py", "config/urls.py"))
 
+    def test_unanchored_pattern_matches_any_directory(self):
+        self.assertTrue(pattern_matches("migrations", "herd/migrations/0001_initial.py"))
+        self.assertTrue(pattern_matches("settings.py", "config/settings.py"))
+        self.assertFalse(pattern_matches("settings.py", "config/urls.py"))
+
     def test_owned_paths_returns_only_sensitive_files(self):
         patterns = parse_codeowners("/messaging/ @jpgentil\n/config/settings.py @jpgentil\n")
         hits = owned_paths(

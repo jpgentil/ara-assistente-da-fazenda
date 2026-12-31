@@ -102,11 +102,16 @@ def parse_codeowners(text: str) -> list[str]:
 def pattern_matches(pattern: str, path: str) -> bool:
     normalized = path.lstrip("/")
     rule = pattern.strip()
+    anchored = rule.startswith("/") or "/" in rule.rstrip("/")
     if rule.startswith("/"):
         rule = rule[1:]
     if rule.endswith("/"):
-        prefix = rule
-        return normalized == prefix[:-1] or normalized.startswith(prefix)
+        if anchored:
+            return normalized == rule[:-1] or normalized.startswith(rule)
+        name = rule[:-1]
+        return name in normalized.split("/")
+    if not anchored:
+        return any(fnmatch(part, rule) for part in normalized.split("/"))
     if "*" in rule:
         return fnmatch(normalized, rule)
     return normalized == rule or normalized.startswith(rule + "/")

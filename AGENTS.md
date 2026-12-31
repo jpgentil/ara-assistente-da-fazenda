@@ -19,6 +19,7 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | CodeQL on pull requests | `.github/workflows/codeql.yml` and `scripts/check_codeql_sarif.py` |
 | No comments or explanatory docstrings in code, templates, YAML, TOML, shell, JS, or CSS | `scripts/check_no_comments.py` |
 | Sensitive paths need review from `@jpgentil` | `.github/CODEOWNERS` plus branch protection `Require review from Code Owners` |
+| Review automation comments every PR and adds `automerge` only when the diff misses CODEOWNERS paths | `docs/automacao-desenvolvimento.md` |
 | Auto-merge only with label `automerge`, never on forks, never on CODEOWNERS paths | `.github/workflows/automerge.yml` and `scripts/automerge_gate.py` |
 | Auto-merge waits for `Check` and `Analyze` | `scripts/automerge_gate.py` |
 | Do not push to `main` | Repository process; this file does not grant merge rights |
