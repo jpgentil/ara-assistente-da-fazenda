@@ -64,6 +64,20 @@ class AutomergeGateTests(SimpleTestCase):
         runs = [completed("Check", "success"), completed("Analyze", "success")]
         self.assertEqual(required_check_state(runs), "success")
 
+    def test_queued_rerun_stays_pending_even_if_older_run_was_green(self):
+        runs = [
+            completed("Check", "success"),
+            completed("Analyze", "success"),
+            {
+                "name": "Analyze",
+                "status": "queued",
+                "conclusion": None,
+                "completed_at": None,
+                "started_at": None,
+            },
+        ]
+        self.assertEqual(required_check_state(runs), "pending")
+
 
 class AutomergeGateFlowTests(SimpleTestCase):
     def setUp(self):

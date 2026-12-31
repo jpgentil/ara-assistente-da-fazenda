@@ -207,15 +207,18 @@ def latest_check_runs(runs: list[dict]) -> dict[str, dict]:
 
 
 def required_check_state(runs: list[dict]) -> str:
-    latest = latest_check_runs(runs)
     pending = False
+    failed = False
     for name in REQUIRED_CHECKS:
-        run = latest.get(name)
-        if run is None or run.get("status") != "completed":
+        matching = [run for run in runs if run.get("name") == name]
+        if not matching or any(run.get("status") != "completed" for run in matching):
             pending = True
             continue
-        if run.get("conclusion") != "success":
-            return "failed"
+        latest = latest_check_runs(matching)[name]
+        if latest.get("conclusion") != "success":
+            failed = True
+    if failed:
+        return "failed"
     if pending:
         return "pending"
     return "success"
