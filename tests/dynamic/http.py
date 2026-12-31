@@ -33,8 +33,6 @@ def request_text(url):
 
 
 class BrowserSession:
-    """Cookie-aware client for the local simulator page."""
-
     def __init__(self, base_url):
         self.base_url = base_url.rstrip("/")
         self.cookies = CookieJar()

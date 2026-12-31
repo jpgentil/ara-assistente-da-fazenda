@@ -11,8 +11,6 @@ from transcription.base import Transcriber, TranscriptionError
 
 
 class WhisperTranscriber(Transcriber):
-    """Call an OpenAI-compatible transcription endpoint."""
-
     def transcribe(self, audio: AudioInput) -> str:
         if not settings.WHISPER_API_KEY:
             raise TranscriptionError("WHISPER_API_KEY is not set")

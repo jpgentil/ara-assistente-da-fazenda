@@ -39,8 +39,6 @@ def _br_number(raw: str) -> str | None:
 
 
 class FakeExtractor(Extractor):
-    """Rule-based extractor used in tests and in the local simulator."""
-
     def extract(self, text: str, today: date, lots: list[dict]) -> Extraction:
         lowered = text.lower()
         fields: dict = {}

@@ -17,4 +17,5 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | Django production settings | `manage.py check --deploy --fail-level WARNING` with `DJANGO_DEBUG=0` |
 | Workflow least privilege and pinned actions | `scripts/check_ci_hygiene.py` |
 | CodeQL on pull requests | `.github/workflows/codeql.yml` and `scripts/check_codeql_sarif.py` |
+| No comments or explanatory docstrings in code, templates, YAML, TOML, shell, JS, or CSS | `scripts/check_no_comments.py` |
 | No merge from automation; do not push to `main` | Repository process; this file does not grant merge rights |
