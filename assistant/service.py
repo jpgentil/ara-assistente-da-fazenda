@@ -1,0 +1,396 @@
+from datetime import date
+from decimal import Decimal
+
+from django.db import IntegrityError, transaction
+
+from assistant import clock
+from assistant.replies import (
+    ask_correction,
+    ask_yes_or_no,
+    audio_failed,
+    confirmation,
+    empty_message,
+    extraction_failed,
+    is_no,
+    is_yes,
+    lot_missing_on_farm,
+    not_understood,
+    parse_decimal_answer,
+    parse_int_answer,
+    prompt_for,
+    saved,
+    unknown_phone,
+)
+from extraction.dates import parse_day_only, parse_relative_date
+from extraction.factory import get_extractor
+from extraction.schema import ExtractionError
+from herd.models import Expense, FarmUser, Lot, Vaccination, Weighing
+from herd.phones import normalize_phone
+from messaging.models import Conversation, InboundMessage
+from messaging.types import InternalMessage
+from transcription.base import TranscriptionError
+from transcription.factory import get_transcriber
+
+REQUIRED = {
+    "weighing": ["lot_code", "weighed_on", "avg_weight_kg", "heads_weighed"],
+    "vaccination": ["lot_code", "product", "applied_on", "next_dose_on"],
+    "expense": ["lot_code", "category", "amount", "spent_on", "paid", "due_on"],
+}
+
+
+def handle_inbound(message: InternalMessage, today: date | None = None) -> str:
+    today = today or clock.today()
+    existing = InboundMessage.objects.filter(external_id=message.external_id).first()
+    if existing:
+        return existing.reply_text
+
+    phone = normalize_phone(message.phone)
+    try:
+        with transaction.atomic():
+            inbound = InboundMessage.objects.create(
+                external_id=message.external_id,
+                phone=phone,
+                original_text=message.text or "",
+                audio_ref=(message.audio.external_id if message.audio else ""),
+                status=InboundMessage.Status.RECEIVED,
+            )
+    except IntegrityError:
+        stored = InboundMessage.objects.get(external_id=message.external_id)
+        return stored.reply_text
+
+    reply = _process(inbound, message, today)
+    inbound.reply_text = reply
+    inbound.save(update_fields=["reply_text", "status", "farm", "farm_user", "transcription", "original_text"])
+    return reply
+
+
+def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> str:
+    user = (
+        FarmUser.objects.select_related("farm")
+        .filter(phone=inbound.phone, is_active=True)
+        .first()
+    )
+    if user is None:
+        inbound.status = InboundMessage.Status.IGNORED
+        return unknown_phone()
+
+    inbound.farm = user.farm
+    inbound.farm_user = user
+
+    text = (message.text or "").strip()
+    if not text and message.audio:
+        try:
+            text = get_transcriber().transcribe(message.audio)
+            inbound.transcription = text
+        except TranscriptionError:
+            inbound.status = InboundMessage.Status.FAILED
+            return audio_failed()
+
+    if not text:
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        return empty_message()
+
+    if not inbound.original_text:
+        inbound.original_text = text
+
+    conversation, _ = Conversation.objects.get_or_create(farm_user=user)
+    return _advance(conversation, user, inbound, text, today)
+
+
+def _lots(user: FarmUser) -> list[Lot]:
+    return list(Lot.objects.filter(farm=user.farm).order_by("code"))
+
+
+def _lot_by_code(user: FarmUser, code) -> Lot | None:
+    if code in (None, ""):
+        return None
+    return Lot.objects.filter(farm=user.farm, code=int(code)).first()
+
+
+def _advance(conversation: Conversation, user: FarmUser, inbound: InboundMessage, text: str, today: date) -> str:
+    if conversation.state == Conversation.State.CONFIRMING:
+        return _handle_confirmation(conversation, user, inbound, text)
+    if conversation.state == Conversation.State.CORRECTING:
+        return _handle_correction(conversation, user, inbound, text, today)
+    if conversation.state == Conversation.State.COLLECTING:
+        return _handle_collecting(conversation, user, inbound, text, today)
+    return _handle_new(conversation, user, inbound, text, today)
+
+
+def _extract(user: FarmUser, text: str, today: date):
+    lots = [{"code": lot.code, "name": lot.name} for lot in _lots(user)]
+    return get_extractor().extract(text, today, lots)
+
+
+def _handle_new(conversation, user, inbound, text, today) -> str:
+    try:
+        extraction = _extract(user, text, today)
+    except ExtractionError:
+        inbound.status = InboundMessage.Status.FAILED
+        return extraction_failed()
+
+    if extraction.intent == "unknown" and not extraction.fields:
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        return not_understood()
+
+    if extraction.intent == "unknown":
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        return not_understood()
+
+    draft = {
+        "intent": extraction.intent,
+        "fields": dict(extraction.fields),
+        "uncertain": list(extraction.uncertain),
+    }
+    return _continue_draft(conversation, user, inbound, draft)
+
+
+def _handle_correction(conversation, user, inbound, text, today) -> str:
+    try:
+        extraction = _extract(user, text, today)
+    except ExtractionError:
+        inbound.status = InboundMessage.Status.FAILED
+        return extraction_failed()
+
+    draft = conversation.draft or {"intent": "unknown", "fields": {}, "uncertain": []}
+    if extraction.intent not in {"unknown", draft.get("intent")}:
+        draft = {
+            "intent": extraction.intent,
+            "fields": dict(extraction.fields),
+            "uncertain": list(extraction.uncertain),
+        }
+    else:
+        fields = dict(draft.get("fields") or {})
+        fields.update(extraction.fields)
+        draft["fields"] = fields
+        draft["uncertain"] = [
+            item for item in (draft.get("uncertain") or []) if item not in extraction.fields
+        ]
+        if extraction.intent != "unknown":
+            draft["intent"] = extraction.intent
+
+    if draft.get("intent") in (None, "unknown"):
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        conversation.state = Conversation.State.CORRECTING
+        conversation.save()
+        return not_understood()
+
+    conversation.source_message = inbound
+    return _continue_draft(conversation, user, inbound, draft)
+
+
+def _handle_collecting(conversation, user, inbound, text, today) -> str:
+    draft = conversation.draft or {}
+    field = conversation.pending_field
+    fields = dict(draft.get("fields") or {})
+
+    if field == "lot_confirm":
+        lots = _lots(user)
+        if is_yes(text) and len(lots) == 1:
+            fields["lot_code"] = lots[0].code
+        elif is_no(text):
+            conversation.pending_field = "lot_code"
+            conversation.draft = {**draft, "fields": fields}
+            conversation.save()
+            inbound.status = InboundMessage.Status.NEEDS_INFO
+            return prompt_for("lot_code")
+        else:
+            code = _parse_lot_answer(text)
+            if code is None:
+                inbound.status = InboundMessage.Status.NEEDS_INFO
+                return prompt_for("lot_confirm", lots[0].name if lots else "")
+            fields["lot_code"] = code
+    else:
+        parsed = _parse_field(field, text, today)
+        if parsed is None:
+            inbound.status = InboundMessage.Status.NEEDS_INFO
+            lot = _lot_by_code(user, fields.get("lot_code"))
+            return prompt_for(field, lot.name if lot else "")
+        fields[field] = parsed
+
+    draft["fields"] = fields
+    draft["uncertain"] = [item for item in (draft.get("uncertain") or []) if item != field]
+    return _continue_draft(conversation, user, inbound, draft)
+
+
+def _handle_confirmation(conversation, user, inbound, text) -> str:
+    if is_yes(text):
+        return _save_draft(conversation, user, inbound)
+    if is_no(text):
+        conversation.state = Conversation.State.CORRECTING
+        conversation.pending_field = ""
+        conversation.save()
+        inbound.status = InboundMessage.Status.REJECTED
+        if conversation.source_message_id:
+            InboundMessage.objects.filter(pk=conversation.source_message_id).update(
+                status=InboundMessage.Status.REJECTED
+            )
+        return ask_correction()
+    inbound.status = InboundMessage.Status.AWAITING_CONFIRMATION
+    return ask_yes_or_no()
+
+
+def _continue_draft(conversation, user, inbound, draft) -> str:
+    fields = dict(draft.get("fields") or {})
+    intent = draft.get("intent")
+
+    lot = _lot_by_code(user, fields.get("lot_code"))
+    if fields.get("lot_code") and lot is None:
+        fields.pop("lot_code", None)
+        draft["fields"] = fields
+        conversation.draft = draft
+        conversation.state = Conversation.State.COLLECTING
+        conversation.pending_field = "lot_code"
+        conversation.source_message = conversation.source_message or inbound
+        conversation.save()
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        return lot_missing_on_farm()
+
+    missing = _missing_fields(intent, fields, draft.get("uncertain") or [])
+    if "lot_code" in missing and not fields.get("lot_code"):
+        lots = _lots(user)
+        conversation.draft = draft
+        conversation.state = Conversation.State.COLLECTING
+        conversation.source_message = conversation.source_message or inbound
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        if len(lots) == 1:
+            conversation.pending_field = "lot_confirm"
+            conversation.save()
+            return prompt_for("lot_confirm", lots[0].name)
+        conversation.pending_field = "lot_code"
+        conversation.save()
+        return prompt_for("lot_code")
+
+    if missing:
+        field = missing[0]
+        conversation.draft = draft
+        conversation.state = Conversation.State.COLLECTING
+        conversation.pending_field = field
+        conversation.source_message = conversation.source_message or inbound
+        conversation.save()
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        lot = _lot_by_code(user, fields.get("lot_code"))
+        return prompt_for(field, lot.name if lot else "")
+
+    conversation.draft = draft
+    conversation.state = Conversation.State.CONFIRMING
+    conversation.pending_field = ""
+    conversation.source_message = conversation.source_message or inbound
+    conversation.save()
+    inbound.status = InboundMessage.Status.AWAITING_CONFIRMATION
+    if conversation.source_message_id and conversation.source_message_id != inbound.id:
+        InboundMessage.objects.filter(pk=conversation.source_message_id).update(
+            status=InboundMessage.Status.AWAITING_CONFIRMATION
+        )
+    lot = _lot_by_code(user, fields.get("lot_code"))
+    return confirmation(draft, lot.name if lot else "lote")
+
+
+def _missing_fields(intent: str, fields: dict, uncertain: list) -> list[str]:
+    required = list(REQUIRED.get(intent) or [])
+    if intent == "expense" and fields.get("paid") is True:
+        required = [name for name in required if name != "due_on"]
+    missing = []
+    for name in required:
+        if name in uncertain or fields.get(name) in (None, ""):
+            missing.append(name)
+    return missing
+
+
+def _parse_lot_answer(text: str):
+    lowered = text.lower()
+    import re
+
+    match = re.search(r"\blote\s*(\d+)\b", lowered)
+    if match:
+        return int(match.group(1))
+    if re.fullmatch(r"\d+", lowered.strip()):
+        return int(lowered.strip())
+    return None
+
+
+def _parse_field(field: str, text: str, today: date):
+    if field == "lot_code":
+        return _parse_lot_answer(text)
+    if field in {"weighed_on", "applied_on", "spent_on", "next_dose_on", "due_on"}:
+        parsed = parse_relative_date(text, today) or parse_day_only(text, today)
+        return parsed.isoformat() if parsed else None
+    if field in {"avg_weight_kg", "amount"}:
+        return parse_decimal_answer(text)
+    if field == "heads_weighed":
+        return parse_int_answer(text)
+    if field == "paid":
+        if is_yes(text):
+            return True
+        if is_no(text):
+            return False
+        return None
+    if field in {"product", "category"}:
+        value = text.strip()
+        return value or None
+    return None
+
+
+def _save_draft(conversation, user, inbound) -> str:
+    draft = conversation.draft or {}
+    intent = draft.get("intent")
+    fields = draft.get("fields") or {}
+    missing = _missing_fields(intent, fields, draft.get("uncertain") or [])
+    lot = _lot_by_code(user, fields.get("lot_code"))
+    if missing or lot is None or lot.farm_id != user.farm_id:
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        return _continue_draft(conversation, user, inbound, draft)
+
+    source = conversation.source_message or inbound
+    try:
+        with transaction.atomic():
+            if intent == "weighing":
+                Weighing.objects.create(
+                    farm=user.farm,
+                    lot=lot,
+                    weighed_on=date.fromisoformat(fields["weighed_on"]),
+                    avg_weight_kg=Decimal(str(fields["avg_weight_kg"])),
+                    heads_weighed=int(fields["heads_weighed"]),
+                    source_message=source,
+                )
+            elif intent == "vaccination":
+                Vaccination.objects.create(
+                    farm=user.farm,
+                    lot=lot,
+                    product=fields["product"],
+                    applied_on=date.fromisoformat(fields["applied_on"]),
+                    next_dose_on=date.fromisoformat(fields["next_dose_on"]),
+                    source_message=source,
+                )
+            elif intent == "expense":
+                due = fields.get("due_on")
+                Expense.objects.create(
+                    farm=user.farm,
+                    lot=lot,
+                    category=fields["category"],
+                    amount=Decimal(str(fields["amount"])),
+                    spent_on=date.fromisoformat(fields["spent_on"]),
+                    due_on=date.fromisoformat(due) if due else None,
+                    paid=bool(fields["paid"]),
+                    source_message=source,
+                )
+            else:
+                inbound.status = InboundMessage.Status.FAILED
+                return not_understood()
+    except IntegrityError:
+        inbound.status = InboundMessage.Status.SAVED
+        _reset(conversation)
+        return saved(intent)
+
+    InboundMessage.objects.filter(pk=source.pk).update(status=InboundMessage.Status.SAVED)
+    inbound.status = InboundMessage.Status.SAVED
+    _reset(conversation)
+    return saved(intent)
+
+
+def _reset(conversation: Conversation) -> None:
+    conversation.state = Conversation.State.IDLE
+    conversation.draft = {}
+    conversation.pending_field = ""
+    conversation.source_message = None
+    conversation.save()

@@ -1,0 +1,141 @@
+from django.db import models
+
+
+class Farm(models.Model):
+    name = models.CharField("nome", max_length=120)
+    created_at = models.DateTimeField("criada em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "fazenda"
+        verbose_name_plural = "fazendas"
+
+    def __str__(self):
+        return self.name
+
+
+class FarmUser(models.Model):
+    farm = models.ForeignKey(
+        Farm, on_delete=models.CASCADE, related_name="users", verbose_name="fazenda"
+    )
+    name = models.CharField("nome", max_length=120)
+    phone = models.CharField("telefone", max_length=32, unique=True)
+    is_active = models.BooleanField("ativo", default=True)
+
+    class Meta:
+        verbose_name = "usuário"
+        verbose_name_plural = "usuários"
+
+    def __str__(self):
+        return f"{self.name} ({self.phone})"
+
+
+class Lot(models.Model):
+    farm = models.ForeignKey(
+        Farm, on_delete=models.CASCADE, related_name="lots", verbose_name="fazenda"
+    )
+    name = models.CharField("nome", max_length=80)
+    code = models.PositiveIntegerField("número")
+    head_count = models.PositiveIntegerField("cabeças")
+    entry_date = models.DateField("data de entrada")
+    entry_avg_weight_kg = models.DecimalField(
+        "peso médio de entrada (kg)", max_digits=8, decimal_places=2
+    )
+
+    class Meta:
+        verbose_name = "lote"
+        verbose_name_plural = "lotes"
+        constraints = [
+            models.UniqueConstraint(fields=["farm", "code"], name="unique_lot_code_per_farm")
+        ]
+
+    def __str__(self):
+        return f"{self.name} — {self.farm}"
+
+
+class Weighing(models.Model):
+    farm = models.ForeignKey(
+        Farm, on_delete=models.CASCADE, related_name="weighings", verbose_name="fazenda"
+    )
+    lot = models.ForeignKey(
+        Lot, on_delete=models.CASCADE, related_name="weighings", verbose_name="lote"
+    )
+    weighed_on = models.DateField("data")
+    avg_weight_kg = models.DecimalField("peso médio (kg)", max_digits=8, decimal_places=2)
+    heads_weighed = models.PositiveIntegerField("cabeças pesadas")
+    source_message = models.OneToOneField(
+        "messaging.InboundMessage",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="weighing",
+        verbose_name="mensagem",
+    )
+    created_at = models.DateTimeField("criada em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "pesagem"
+        verbose_name_plural = "pesagens"
+        ordering = ["-weighed_on", "-id"]
+
+    def __str__(self):
+        return f"{self.lot} {self.weighed_on} {self.avg_weight_kg} kg"
+
+
+class Vaccination(models.Model):
+    farm = models.ForeignKey(
+        Farm, on_delete=models.CASCADE, related_name="vaccinations", verbose_name="fazenda"
+    )
+    lot = models.ForeignKey(
+        Lot, on_delete=models.CASCADE, related_name="vaccinations", verbose_name="lote"
+    )
+    product = models.CharField("produto", max_length=120)
+    applied_on = models.DateField("data aplicada")
+    next_dose_on = models.DateField("próxima dose")
+    source_message = models.OneToOneField(
+        "messaging.InboundMessage",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="vaccination",
+        verbose_name="mensagem",
+    )
+    created_at = models.DateTimeField("criada em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "vacina"
+        verbose_name_plural = "vacinas"
+        ordering = ["-applied_on", "-id"]
+
+    def __str__(self):
+        return f"{self.product} — {self.lot}"
+
+
+class Expense(models.Model):
+    farm = models.ForeignKey(
+        Farm, on_delete=models.CASCADE, related_name="expenses", verbose_name="fazenda"
+    )
+    lot = models.ForeignKey(
+        Lot, on_delete=models.CASCADE, related_name="expenses", verbose_name="lote"
+    )
+    category = models.CharField("categoria", max_length=80)
+    amount = models.DecimalField("valor", max_digits=12, decimal_places=2)
+    spent_on = models.DateField("data")
+    due_on = models.DateField("vencimento", null=True, blank=True)
+    paid = models.BooleanField("paga")
+    source_message = models.OneToOneField(
+        "messaging.InboundMessage",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="expense",
+        verbose_name="mensagem",
+    )
+    created_at = models.DateTimeField("criada em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "despesa"
+        verbose_name_plural = "despesas"
+        ordering = ["-spent_on", "-id"]
+
+    def __str__(self):
+        return f"{self.category} {self.amount} — {self.lot}"

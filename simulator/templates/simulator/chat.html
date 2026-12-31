@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Assistente da fazenda</title>
+  <style>
+    :root { color-scheme: light; }
+    body {
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      background: #f4efe6;
+      color: #1f2a1f;
+    }
+    main {
+      max-width: 42rem;
+      margin: 0 auto;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 1rem;
+      box-sizing: border-box;
+    }
+    h1 { font-size: 1.4rem; margin: 0 0 0.25rem; }
+    p.lead { margin: 0 0 1rem; color: #3d4a3d; }
+    #log {
+      flex: 1;
+      background: #fffdf8;
+      border: 1px solid #d7cbb8;
+      border-radius: 12px;
+      padding: 0.75rem;
+      overflow-y: auto;
+      min-height: 18rem;
+    }
+    .bubble {
+      max-width: 85%;
+      margin: 0.4rem 0;
+      padding: 0.55rem 0.75rem;
+      border-radius: 12px;
+      white-space: pre-wrap;
+    }
+    .me { margin-left: auto; background: #dceccf; }
+    .bot { margin-right: auto; background: #efe6d6; }
+    form { display: grid; gap: 0.5rem; margin-top: 0.75rem; }
+    label { font-size: 0.9rem; }
+    input, textarea, button {
+      font: inherit;
+      padding: 0.6rem 0.7rem;
+      border-radius: 8px;
+      border: 1px solid #cbbda8;
+    }
+    .row { display: flex; gap: 0.5rem; }
+    button { background: #2f5d32; color: white; border: 0; cursor: pointer; }
+    button.secondary { background: #6b5a3e; }
+    button:disabled { opacity: 0.6; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Assistente da fazenda</h1>
+    <p class="lead">Simulador local. Não precisa de conta na Meta. Telefone de teste: 5595991000001.</p>
+    <div id="log" aria-live="polite"></div>
+    <form id="form">
+      <label for="phone">Telefone</label>
+      <input id="phone" name="phone" value="5595991000001" autocomplete="tel">
+      <label for="text">Mensagem</label>
+      <textarea id="text" name="text" rows="3" placeholder="Ex.: Pesei o lote 1 hoje, deu média de 412 quilos"></textarea>
+      <div class="row">
+        <button type="submit">Enviar texto</button>
+        <button type="button" class="secondary" id="audio">Enviar como áudio</button>
+      </div>
+    </form>
+  </main>
+  <script>
+    const log = document.getElementById("log");
+    const form = document.getElementById("form");
+    const text = document.getElementById("text");
+    const phone = document.getElementById("phone");
+    const audio = document.getElementById("audio");
+
+    function addBubble(content, who) {
+      const item = document.createElement("div");
+      item.className = "bubble " + who;
+      item.textContent = content;
+      log.appendChild(item);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    async function send(asAudio) {
+      const message = text.value.trim();
+      if (!message) return;
+      addBubble(asAudio ? "[áudio] " + message : message, "me");
+      text.value = "";
+      const response = await fetch("/simulator/send", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": "{{ csrf_token }}"
+        },
+        body: JSON.stringify({ phone: phone.value, text: message, as_audio: asAudio })
+      });
+      const data = await response.json();
+      addBubble(data.reply || "Não consegui responder agora.", "bot");
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      send(false);
+    });
+    audio.addEventListener("click", () => send(true));
+  </script>
+</body>
+</html>
