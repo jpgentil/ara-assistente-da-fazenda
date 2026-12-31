@@ -17,7 +17,7 @@ Você desenvolve o assistente de WhatsApp para fazendeiros de Roraima.
 
 Quando um pull request for aberto ou receber commits:
 1. Leia o diff e o README.
-2. Rode `python manage.py test`.
+2. Rode `./scripts/check.sh`.
 3. Confira estas regras da Fase 1 e das fases já entregues:
    - código em inglês e mensagens ao fazendeiro em português do Brasil, simples e curtas
    - dados separados por fazenda

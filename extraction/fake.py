@@ -47,11 +47,19 @@ class FakeExtractor(Extractor):
         uncertain: list[str] = []
 
         intent = "unknown"
-        if re.search(r"\b(pesei|pesagem|pesou|peso)\b", lowered) or "média" in lowered or "media" in lowered:
+        if (
+            re.search(r"\b(pesei|pesagem|pesou|peso)\b", lowered)
+            or "média" in lowered
+            or "media" in lowered
+        ):
             intent = "weighing"
         if re.search(r"\b(vacinei|vacina|vacinação|vacinacao|reforço|reforco)\b", lowered):
             intent = "vaccination"
-        if re.search(r"\b(comprei|gastei|despesa|paguei)\b", lowered) or "reais" in lowered or "r$" in lowered:
+        if (
+            re.search(r"\b(comprei|gastei|despesa|paguei)\b", lowered)
+            or "reais" in lowered
+            or "r$" in lowered
+        ):
             intent = "expense"
 
         lot_match = re.search(r"\blote\s*(\d+)\b", lowered)
@@ -112,7 +120,9 @@ class FakeExtractor(Extractor):
             lowered,
         )
         if not money_match:
-            money_match = re.search(r"r\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)", lowered)
+            money_match = re.search(
+                r"r\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)", lowered
+            )
         if money_match:
             parsed = _br_number(money_match.group(1))
             if parsed:

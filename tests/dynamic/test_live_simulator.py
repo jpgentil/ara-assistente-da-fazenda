@@ -97,7 +97,10 @@ class LiveWhatsAppWebhookTests(LiveServerTestCase):
                                             "from": PHONE,
                                             "type": "text",
                                             "text": {
-                                                "body": "Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias"
+                                                "body": (
+                                                    "Vacinei o lote 1 ontem contra clostridiose, "
+                                                    "reforço daqui a 30 dias"
+                                                )
                                             },
                                         }
                                     ]

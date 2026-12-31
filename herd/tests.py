@@ -209,7 +209,9 @@ class WebhookTests(TestCase):
                                         "id": "wamid.1",
                                         "from": PHONE,
                                         "type": "text",
-                                        "text": {"body": "Pesei o lote 1 hoje, deu média de 412 quilos"},
+                                        "text": {
+                                            "body": "Pesei o lote 1 hoje, deu média de 412 quilos"
+                                        },
                                     }
                                 ]
                             }

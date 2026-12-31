@@ -18,10 +18,7 @@ def is_no(text: str) -> bool:
 
 
 def format_date(value: str | date) -> str:
-    if isinstance(value, date):
-        parsed = value
-    else:
-        parsed = date.fromisoformat(str(value))
+    parsed = value if isinstance(value, date) else date.fromisoformat(str(value))
     return parsed.strftime("%d/%m/%Y")
 
 
@@ -157,7 +154,9 @@ def parse_decimal_answer(text: str):
     elif cleaned.count(",") == 1:
         cleaned = cleaned.replace(",", ".")
     elif cleaned.count(".") > 1 or (
-        cleaned.count(".") == 1 and len(cleaned.split(".")[-1]) == 3 and cleaned.split(".")[0].isdigit()
+        cleaned.count(".") == 1
+        and len(cleaned.split(".")[-1]) == 3
+        and cleaned.split(".")[0].isdigit()
     ):
         cleaned = cleaned.replace(".", "")
     try:

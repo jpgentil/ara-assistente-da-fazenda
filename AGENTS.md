@@ -1,0 +1,20 @@
+# AGENTS.md
+
+Read `README.md` before changing behavior. Run `./scripts/check.sh` before opening a pull request. CI runs that same script.
+
+| Rule | Enforced by |
+| --- | --- |
+| Code in English; farmer-facing messages in simple pt-BR | `python manage.py test` (`herd.tests`, `tests.unit`, `tests.dynamic`) |
+| Data isolated per farm | `herd.tests.Phase1AssistantTests.test_records_stay_on_the_user_farm` |
+| Save only after `sim` | `herd.tests` and `tests.dynamic.test_live_webhook` |
+| On `não`, ask for a correction | `herd.tests.Phase1AssistantTests.test_no_asks_for_correction_and_does_not_save` |
+| Never invent value, date, or lot | `tests.unit.test_service_rules` and `herd.tests.Phase1AssistantTests.test_missing_lot_is_asked_and_nothing_is_invented` |
+| Duplicate messages are idempotent | `herd.tests.Phase1AssistantTests.test_duplicate_external_id_does_not_create_two_records` |
+| Secrets only in environment variables | Gitleaks in `./scripts/check.sh` |
+| Lint and format | `ruff check` and `ruff format --check` |
+| Static security analysis | Bandit |
+| Dependency vulnerabilities | `pip-audit -r requirements.txt` |
+| Django production settings | `manage.py check --deploy --fail-level WARNING` with `DJANGO_DEBUG=0` |
+| Workflow least privilege and pinned actions | `scripts/check_ci_hygiene.py` |
+| CodeQL on pull requests | `.github/workflows/codeql.yml` and `scripts/check_codeql_sarif.py` |
+| No merge from automation; do not push to `main` | Repository process; this file does not grant merge rights |

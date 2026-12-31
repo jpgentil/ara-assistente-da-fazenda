@@ -5,6 +5,7 @@ from datetime import date
 
 from django.conf import settings
 
+from assistant.http import urlopen_https
 from extraction.base import Extractor
 from extraction.schema import Extraction, ExtractionError, validate_extraction
 
@@ -58,10 +59,17 @@ class OpenAIExtractor(Extractor):
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=45) as response:
+            with urlopen_https(request, timeout=45) as response:
                 payload = json.loads(response.read().decode("utf-8"))
             content = payload["choices"][0]["message"]["content"]
             parsed = json.loads(content)
-        except (urllib.error.URLError, TimeoutError, KeyError, IndexError, json.JSONDecodeError) as exc:
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            KeyError,
+            IndexError,
+            ValueError,
+            json.JSONDecodeError,
+        ) as exc:
             raise ExtractionError("extraction request failed") from exc
         return validate_extraction(parsed)

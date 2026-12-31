@@ -34,9 +34,7 @@ class FakeExtractorTests(SimpleTestCase):
         self.assertNotIn("paid", result.fields)
 
     def test_vaccine_example_resolves_relative_dates(self):
-        result = self.extract(
-            "Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias"
-        )
+        result = self.extract("Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias")
         self.assertEqual(result.intent, "vaccination")
         self.assertEqual(result.fields["product"], "clostridiose")
         self.assertEqual(result.fields["applied_on"], "2026-12-29")
