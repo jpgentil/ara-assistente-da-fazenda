@@ -52,7 +52,7 @@ def whatsapp_webhook(request):
         challenge = request.GET.get("hub.challenge", "")
         expected = settings.WHATSAPP_VERIFY_TOKEN
         if mode == "subscribe" and _tokens_match(token, expected):
-            return HttpResponse(challenge)
+            return HttpResponse(challenge, content_type="text/plain")
         return HttpResponse("forbidden", status=403)
 
     try:
