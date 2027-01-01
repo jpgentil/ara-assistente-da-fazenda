@@ -1,9 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.core.management import call_command
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, OperationalError, connection, transaction
 from django.test import TestCase, TransactionTestCase
 
 from herd.models import Farm, FarmUser, Lot
@@ -94,17 +95,101 @@ class FarmMembershipRoleTests(TestCase):
         )
 
 
+class FarmMembershipRetryTests(TestCase):
+    def _create_after_errors(self, errors):
+        farm = Farm.objects.create(name="Fazenda Retry")
+        real = Farm.objects.select_for_update
+        calls = {"count": 0}
+
+        def flaky(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] <= len(errors):
+                raise errors[calls["count"] - 1]
+            return real(*args, **kwargs)
+
+        with patch.object(Farm.objects, "select_for_update", side_effect=flaky):
+            user = FarmUser.objects.create(
+                farm=farm,
+                name="Primeiro",
+                phone="5595991000601",
+            )
+        return user, calls["count"]
+
+    def test_sqlite_locked_error_is_retried_until_membership_saves(self):
+        user, calls = self._create_after_errors([OperationalError("database is locked")])
+        self.assertEqual(user.role, FarmUser.Role.OWNER)
+        self.assertEqual(FarmUser.objects.filter(phone="5595991000601").count(), 1)
+        self.assertEqual(calls, 2)
+
+    def test_postgres_serialization_failure_is_retried_until_membership_saves(self):
+        error = OperationalError("could not serialize access due to concurrent update")
+        error.__cause__ = type("SerializationFailure", (Exception,), {"sqlstate": "40001"})()
+        user, calls = self._create_after_errors([error])
+        self.assertEqual(user.role, FarmUser.Role.OWNER)
+        self.assertEqual(calls, 2)
+
+    def test_postgres_deadlock_is_retried_until_membership_saves(self):
+        error = OperationalError("deadlock detected")
+        error.__cause__ = type("DeadlockDetected", (Exception,), {"sqlstate": "40P01"})()
+        user, calls = self._create_after_errors([error])
+        self.assertEqual(user.role, FarmUser.Role.OWNER)
+        self.assertEqual(calls, 2)
+
+    def test_missing_table_error_is_not_retried(self):
+        farm = Farm.objects.create(name="Fazenda Sem Tabela")
+        calls = {"count": 0}
+
+        def boom(*args, **kwargs):
+            calls["count"] += 1
+            raise OperationalError("no such table: herd_farm")
+
+        with (
+            patch.object(Farm.objects, "select_for_update", side_effect=boom),
+            self.assertRaises(OperationalError),
+        ):
+            FarmUser.objects.create(
+                farm=farm,
+                name="Primeiro",
+                phone="5595991000602",
+            )
+        self.assertEqual(calls["count"], 1)
+        self.assertFalse(FarmUser.objects.filter(farm=farm).exists())
+
+    def test_closed_connection_error_is_not_retried(self):
+        farm = Farm.objects.create(name="Fazenda Sem Conexao")
+        calls = {"count": 0}
+
+        def boom(*args, **kwargs):
+            calls["count"] += 1
+            raise OperationalError("server closed the connection unexpectedly")
+
+        with (
+            patch.object(Farm.objects, "select_for_update", side_effect=boom),
+            self.assertRaises(OperationalError),
+        ):
+            FarmUser.objects.create(
+                farm=farm,
+                name="Primeiro",
+                phone="5595991000603",
+            )
+        self.assertEqual(calls["count"], 1)
+        self.assertFalse(FarmUser.objects.filter(farm=farm).exists())
+
+
 class FarmMembershipRaceTests(TransactionTestCase):
     def test_two_simultaneous_first_users_do_not_both_become_owner(self):
         farm = Farm.objects.create(name="Fazenda Corrida")
 
         def create_user(index):
             connection.close()
-            return FarmUser.objects.create(
-                farm=farm,
-                name=f"Pessoa {index}",
-                phone=f"55959910004{index:02d}",
-            )
+            try:
+                return FarmUser.objects.create(
+                    farm=farm,
+                    name=f"Pessoa {index}",
+                    phone=f"55959910004{index:02d}",
+                )
+            finally:
+                connection.close()
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             users = list(pool.map(create_user, (1, 2)))
