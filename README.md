@@ -60,7 +60,7 @@ python manage.py test tests.dynamic
 
 `tests.dynamic` sobe o servidor e conversa por HTTP com o webhook, o simulador e o endpoint do WhatsApp. Os testes de `herd` seguem os três exemplos da Fase 1 dentro do Django.
 
-No GitHub, o workflow `.github/workflows/ci.yml` roda `./scripts/check.sh` em cada pull request e em cada push na `main`. O workflow `.github/workflows/codeql.yml` roda a análise CodeQL no mesmo intervalo.
+No GitHub, o workflow `.github/workflows/ci.yml` roda `./scripts/check.sh` em cada pull request e em cada push na `main`. O workflow `.github/workflows/codeql.yml` roda a análise CodeQL em cada pull request, em cada push na `main` e uma vez por semana. O resultado vai para a aba Security, e o check `Analyze` falha quando há achado.
 
 ## Webhook interno
 

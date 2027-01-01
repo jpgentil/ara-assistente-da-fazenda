@@ -32,6 +32,12 @@ def request_text(url):
         return response.status, response.read().decode("utf-8")
 
 
+def request_text_with_content_type(url):
+    with urlopen(url, timeout=10) as response:
+        content_type = response.headers.get("Content-Type", "")
+        return response.status, response.read().decode("utf-8"), content_type
+
+
 class BrowserSession:
     def __init__(self, base_url):
         self.base_url = base_url.rstrip("/")

@@ -2,7 +2,12 @@ from django.core.management import call_command
 from django.test import LiveServerTestCase, override_settings
 
 from herd.models import Vaccination
-from tests.dynamic.http import BrowserSession, request_json, request_text
+from tests.dynamic.http import (
+    BrowserSession,
+    request_json,
+    request_text,
+    request_text_with_content_type,
+)
 
 PHONE = "5595991000001"
 
@@ -76,12 +81,14 @@ class LiveWhatsAppWebhookTests(LiveServerTestCase):
 
     @override_settings(WHATSAPP_VERIFY_TOKEN="verify-me")
     def test_whatsapp_verification_and_text_message(self):
-        status, html = request_text(
+        status, html, content_type = request_text_with_content_type(
             self.live_server_url
             + "/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=12345"
         )
         self.assertEqual(status, 200)
         self.assertEqual(html, "12345")
+        self.assertTrue(content_type.startswith("text/plain"))
+        self.assertNotIn("html", content_type.lower())
 
         status, body = request_json(
             self.live_server_url + "/webhooks/whatsapp",
