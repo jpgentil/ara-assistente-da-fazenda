@@ -1,3 +1,4 @@
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -34,7 +35,7 @@ from transcription.factory import get_transcriber
 REQUIRED = {
     "weighing": ["lot_code", "weighed_on", "avg_weight_kg", "heads_weighed"],
     "vaccination": ["lot_code", "product", "applied_on", "next_dose_on"],
-    "expense": ["lot_code", "category", "amount", "spent_on", "paid", "due_on"],
+    "expense": ["category", "amount", "spent_on", "paid", "due_on"],
 }
 
 
@@ -178,6 +179,27 @@ def _handle_correction(conversation, user, inbound, text, today) -> str:
         if extraction.intent != "unknown":
             draft["intent"] = extraction.intent
 
+    if draft.get("intent") == "expense" and _denies_lot_without_affirming(text):
+        fields = dict(draft.get("fields") or {})
+        fields.pop("lot_code", None)
+        draft["fields"] = fields
+        conversation.draft = draft
+        conversation.state = Conversation.State.COLLECTING
+        conversation.pending_field = "lot_or_general"
+        conversation.source_message = conversation.source_message or inbound
+        conversation.save()
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        return prompt_for("lot_or_general")
+
+    if (
+        draft.get("intent") == "expense"
+        and _clears_expense_lot(text)
+        and not _cites_lot(text, extraction)
+    ):
+        fields = dict(draft.get("fields") or {})
+        fields.pop("lot_code", None)
+        draft["fields"] = fields
+
     if draft.get("intent") in (None, "unknown"):
         inbound.status = InboundMessage.Status.NEEDS_INFO
         conversation.state = Conversation.State.CORRECTING
@@ -193,7 +215,16 @@ def _handle_collecting(conversation, user, inbound, text, today) -> str:
     field = conversation.pending_field
     fields = dict(draft.get("fields") or {})
 
-    if field == "lot_confirm":
+    if field == "lot_or_general":
+        if _clears_expense_lot(text) or "geral" in text.lower():
+            fields.pop("lot_code", None)
+        else:
+            code = _parse_lot_answer(text)
+            if code is None:
+                inbound.status = InboundMessage.Status.NEEDS_INFO
+                return prompt_for("lot_or_general")
+            fields["lot_code"] = code
+    elif field == "lot_confirm":
         lots = _lots(user)
         if is_yes(text) and len(lots) == 1:
             fields["lot_code"] = lots[0].code
@@ -292,7 +323,7 @@ def _continue_draft(conversation, user, inbound, draft) -> str:
             status=InboundMessage.Status.AWAITING_CONFIRMATION
         )
     lot = _lot_by_code(user, fields.get("lot_code"))
-    return confirmation(draft, lot.name if lot else "lote")
+    return confirmation(draft, lot.name if lot else "")
 
 
 def _missing_fields(intent: str, fields: dict, uncertain: list) -> list[str]:
@@ -306,10 +337,43 @@ def _missing_fields(intent: str, fields: dict, uncertain: list) -> list[str]:
     return missing
 
 
+def _denies_lot_without_affirming(text: str) -> bool:
+    lowered = (text or "").lower()
+    if not re.search(r"n(?:ão|ao)\s+(?:é|e)\s+d[oa]\s+lote\s*\d+", lowered):
+        return False
+    affirmed = []
+    for match in re.finditer(r"\blote\s*(\d+)\b", lowered):
+        prefix = lowered[: match.start()]
+        if re.search(r"n(?:ão|ao)\s+(?:é|e)\s+d[oa]\s+$", prefix):
+            continue
+        affirmed.append(int(match.group(1)))
+    return not affirmed
+
+
+def _cites_lot(text: str, extraction) -> bool:
+    if extraction.fields.get("lot_code"):
+        return True
+    return bool(re.search(r"\blote\s*\d+\b", (text or "").lower()))
+
+
+def _clears_expense_lot(text: str) -> bool:
+    lowered = (text or "").lower()
+    markers = (
+        "não é de lote",
+        "nao é de lote",
+        "não é do lote",
+        "nao é do lote",
+        "nao e de lote",
+        "nao e do lote",
+        "despesa geral",
+        "gasto geral",
+        "sem lote",
+    )
+    return any(marker in lowered for marker in markers)
+
+
 def _parse_lot_answer(text: str):
     lowered = text.lower()
-    import re
-
     match = re.search(r"\blote\s*(\d+)\b", lowered)
     if match:
         return int(match.group(1))
@@ -346,7 +410,8 @@ def _save_draft(conversation, user, inbound) -> str:
     fields = draft.get("fields") or {}
     missing = _missing_fields(intent, fields, draft.get("uncertain") or [])
     lot = _lot_by_code(user, fields.get("lot_code"))
-    if missing or lot is None or lot.farm_id != user.farm_id:
+    lot_required = intent != "expense" or bool(fields.get("lot_code"))
+    if missing or (lot_required and (lot is None or lot.farm_id != user.farm_id)):
         inbound.status = InboundMessage.Status.NEEDS_INFO
         return _continue_draft(conversation, user, inbound, draft)
 

@@ -86,6 +86,7 @@ def lot_missing_on_farm() -> str:
 
 PROMPTS = {
     "lot_code": "De qual lote?",
+    "lot_or_general": "De qual lote é, ou é despesa geral da fazenda?",
     "lot_confirm": "Foi no {lot_name}?",
     "weighed_on": "Qual foi a data da pesagem?",
     "avg_weight_kg": "Qual foi o peso médio?",
@@ -126,8 +127,9 @@ def confirmation(draft: dict, lot_name: str) -> str:
         due = ""
         if fields.get("due_on"):
             due = f", vence em {format_date(fields['due_on'])}"
+        target = f"despesa do {lot_name}" if lot_name else "despesa geral da fazenda"
         body = (
-            f"despesa do {lot_name}, {fields['category']}, "
+            f"{target}, {fields['category']}, "
             f"{format_money(fields['amount'])}, "
             f"{format_date(fields['spent_on'])}{due}, {paid}"
         )

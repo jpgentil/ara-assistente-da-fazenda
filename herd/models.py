@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 
 
@@ -115,7 +116,12 @@ class Expense(models.Model):
         Farm, on_delete=models.CASCADE, related_name="expenses", verbose_name="fazenda"
     )
     lot = models.ForeignKey(
-        Lot, on_delete=models.CASCADE, related_name="expenses", verbose_name="lote"
+        Lot,
+        on_delete=models.SET_NULL,
+        related_name="expenses",
+        verbose_name="lote",
+        null=True,
+        blank=True,
     )
     category = models.CharField("categoria", max_length=80)
     amount = models.DecimalField("valor", max_digits=12, decimal_places=2)
@@ -138,4 +144,14 @@ class Expense(models.Model):
         ordering = ["-spent_on", "-id"]
 
     def __str__(self):
-        return f"{self.category} {self.amount} — {self.lot}"
+        target = self.lot if self.lot_id else self.farm
+        return f"{self.category} {self.amount} — {target}"
+
+    def clean(self):
+        super().clean()
+        if self.lot_id and self.farm_id and self.lot.farm_id != self.farm_id:
+            raise ValidationError({"lot": "Este lote não é desta fazenda."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
