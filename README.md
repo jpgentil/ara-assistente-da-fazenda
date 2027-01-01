@@ -70,7 +70,7 @@ curl -X POST http://127.0.0.1:8000/webhooks/messages \
   -d '{"external_id":"msg-1","from_phone":"5595991000001","text":"Pesei o lote 1 hoje, deu média de 412 quilos"}'
 ```
 
-Se `WEBHOOK_TOKEN` estiver preenchido, envie o cabeçalho `X-Webhook-Token`.
+Se `WEBHOOK_TOKEN` estiver preenchido, envie o cabeçalho `X-Webhook-Token`. O GET `/webhooks/whatsapp` compara `hub.verify_token` com `WHATSAPP_VERIFY_TOKEN`. Fora do desenvolvimento, `WEBHOOK_TOKEN`, `WHATSAPP_VERIFY_TOKEN` e `WHATSAPP_APP_SECRET` são obrigatórios, e os dois tokens precisam ser diferentes. O `POST /webhooks/whatsapp` só aceita o corpo se o cabeçalho `X-Hub-Signature-256` bater com o HMAC-SHA256 feito com `WHATSAPP_APP_SECRET`.
 
 Áudio no formato interno:
 

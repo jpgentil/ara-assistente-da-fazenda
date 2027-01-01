@@ -23,6 +23,9 @@ export TRANSCRIPTION_PROVIDER="${TRANSCRIPTION_PROVIDER:-fake}"
 DJANGO_DEBUG=0 \
   DJANGO_SECRET_KEY="ci-deploy-check-secret-key-with-enough-length-0123456789" \
   DJANGO_ALLOWED_HOSTS="example.com" \
+  WEBHOOK_TOKEN="ci-only-webhook-token" \
+  WHATSAPP_VERIFY_TOKEN="ci-only-verify-token" \
+  WHATSAPP_APP_SECRET="ci-only-app-secret" \
   "${PYTHON}" manage.py check --deploy --fail-level WARNING
 "${PYTHON}" manage.py test
 "${PYTHON}" scripts/check_ci_hygiene.py

@@ -1,3 +1,7 @@
+import hashlib
+import hmac
+import json
+
 from django.core.management import call_command
 from django.test import LiveServerTestCase, override_settings
 
@@ -8,6 +12,8 @@ from tests.dynamic.http import (
     request_text,
     request_text_with_content_type,
 )
+
+APP_SECRET = "test-app-secret"
 
 PHONE = "5595991000001"
 
@@ -79,7 +85,10 @@ class LiveWhatsAppWebhookTests(LiveServerTestCase):
     def setUp(self):
         call_command("seed_demo", verbosity=0)
 
-    @override_settings(WHATSAPP_VERIFY_TOKEN="verify-me")
+    @override_settings(
+        WHATSAPP_VERIFY_TOKEN="verify-me",
+        WHATSAPP_APP_SECRET=APP_SECRET,
+    )
     def test_whatsapp_verification_and_text_message(self):
         status, html, content_type = request_text_with_content_type(
             self.live_server_url
@@ -90,33 +99,37 @@ class LiveWhatsAppWebhookTests(LiveServerTestCase):
         self.assertTrue(content_type.startswith("text/plain"))
         self.assertNotIn("html", content_type.lower())
 
+        payload = {
+            "entry": [
+                {
+                    "changes": [
+                        {
+                            "value": {
+                                "messages": [
+                                    {
+                                        "id": "wamid.live.1",
+                                        "from": PHONE,
+                                        "type": "text",
+                                        "text": {
+                                            "body": (
+                                                "Vacinei o lote 1 ontem contra clostridiose, "
+                                                "reforço daqui a 30 dias"
+                                            )
+                                        },
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+        raw = json.dumps(payload).encode("utf-8")
+        signature = hmac.new(APP_SECRET.encode("utf-8"), raw, hashlib.sha256).hexdigest()
         status, body = request_json(
             self.live_server_url + "/webhooks/whatsapp",
-            {
-                "entry": [
-                    {
-                        "changes": [
-                            {
-                                "value": {
-                                    "messages": [
-                                        {
-                                            "id": "wamid.live.1",
-                                            "from": PHONE,
-                                            "type": "text",
-                                            "text": {
-                                                "body": (
-                                                    "Vacinei o lote 1 ontem contra clostridiose, "
-                                                    "reforço daqui a 30 dias"
-                                                )
-                                            },
-                                        }
-                                    ]
-                                }
-                            }
-                        ]
-                    }
-                ]
-            },
+            payload,
+            headers={"X-Hub-Signature-256": f"sha256={signature}"},
         )
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"])
