@@ -5,6 +5,12 @@ from decimal import Decimal
 from django.db import IntegrityError, transaction
 
 from assistant import clock
+from assistant.expense_query import (
+    UnsupportedQuestion,
+    category_matches,
+    parse_expense_query,
+    question_kind,
+)
 from assistant.replies import (
     ask_correction,
     ask_farm,
@@ -13,6 +19,7 @@ from assistant.replies import (
     confirmation,
     empty_message,
     expense_list,
+    expense_question_unsupported,
     expense_total,
     extraction_failed,
     farm_choice_failed,
@@ -201,134 +208,50 @@ def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> 
     return _advance(conversation, user, inbound, text, today)
 
 
-def _looks_like_expense_amount(text: str) -> bool:
-    if "r$" in text or "reais" in text:
-        return True
-    if re.search(r",\s*\d", text):
-        return True
-    return bool(re.search(r"\b(?:gastei|comprei|paguei)\s+\d", text))
-
-
-def _financial_query_kind(text: str) -> str | None:
-    lowered = (text or "").strip().lower()
-    if _looks_like_expense_amount(lowered):
-        return None
-    if any(
-        marker in lowered
-        for marker in (
-            "total das despesas",
-            "total de despesas",
-            "quanto gastei",
-            "resumo financeiro",
-            "relatório financeiro",
-            "relatorio financeiro",
-        )
-    ):
-        return "total"
-    if any(
-        marker in lowered
-        for marker in (
-            "liste as despesas",
-            "lista de despesas",
-            "listar despesas",
-            "quais despesas",
-            "despesas anteriores",
-        )
-    ):
-        return "list"
-    return None
-
-
-def _cited_lot_code(text: str) -> int | None:
-    match = re.search(r"\blote\s+(\d+)\b", text)
-    if not match:
-        return None
-    return int(match.group(1))
-
-
-def _cited_year(text: str) -> int | None:
-    match = re.search(r"\b(20\d{2})\b", text)
-    if not match:
-        return None
-    return int(match.group(1))
-
-
-def _cited_day(text: str) -> int | None:
-    match = re.search(r"\bdia\s+(\d{1,2})\b", text)
-    if not match:
-        return None
-    return int(match.group(1))
-
-
-def _wants_current_month(text: str) -> bool:
-    return any(
-        marker in text
-        for marker in (
-            "esse mês",
-            "este mês",
-            "neste mês",
-            "esse mes",
-            "este mes",
-            "neste mes",
-        )
-    )
-
-
-def _most_recent_day(day: int, today: date) -> date | None:
-    if day < 1 or day > 31:
-        return None
-    year = today.year
-    month = today.month
-    for _ in range(14):
-        try:
-            candidate = date(year, month, day)
-        except ValueError:
-            candidate = None
-        if candidate and candidate <= today:
-            return candidate
-        month -= 1
-        if month < 1:
-            month = 12
-            year -= 1
-    return None
-
-
 def _handle_financial_query(
     user: FarmUser, inbound: InboundMessage, text: str, today: date
 ) -> str | None:
-    kind = _financial_query_kind(text)
+    kind = question_kind(text)
     if kind is None:
         return None
     if not can_view(user.role, "expense"):
         inbound.status = InboundMessage.Status.REJECTED
         return permission_denied()
-    lowered = (text or "").strip().lower()
+    try:
+        query = parse_expense_query(text, today)
+    except UnsupportedQuestion:
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        return expense_question_unsupported()
+
     expenses = Expense.objects.filter(farm=user.farm)
-    lot_code = _cited_lot_code(lowered)
-    if lot_code is not None:
-        lot = Lot.objects.filter(farm=user.farm, code=lot_code).first()
+    scope = []
+    if query.lot_code is not None:
+        lot = _lot_by_code(user, query.lot_code)
         if lot is None:
             inbound.status = InboundMessage.Status.NEEDS_INFO
             return lot_missing_on_farm()
         expenses = expenses.filter(lot=lot)
-    year = _cited_year(lowered)
-    if year is not None:
-        expenses = expenses.filter(spent_on__year=year)
-    if _wants_current_month(lowered):
-        expenses = expenses.filter(spent_on__year=today.year, spent_on__month=today.month)
-    day = _cited_day(lowered)
-    if day is not None:
-        spent_on = _most_recent_day(day, today)
-        if spent_on is None:
+        scope.append(lot.name)
+    if query.period:
+        expenses = expenses.filter(spent_on__range=(query.period.start, query.period.end))
+        scope.append(query.period.label)
+    if query.category_words:
+        known = Expense.objects.filter(farm=user.farm).values_list("category", flat=True)
+        matching = sorted({name for name in known if category_matches(name, query.category_words)})
+        if not matching:
             inbound.status = InboundMessage.Status.NEEDS_INFO
-            return not_understood()
-        expenses = expenses.filter(spent_on=spent_on)
+            return expense_question_unsupported()
+        expenses = expenses.filter(category__in=matching)
+        scope.insert(
+            0, " ".join(query.category_words) if len(matching) > 3 else " e ".join(matching)
+        )
+
     rows = list(expenses.order_by("-spent_on", "-id"))
     total = sum((item.amount for item in rows), Decimal("0"))
     inbound.status = InboundMessage.Status.RECEIVED
     if kind == "list":
-        return expense_list([(item.category, item.amount) for item in rows], total)
-    return expense_total(total)
+        return expense_list([(item.category, item.amount) for item in rows], total, scope)
+    return expense_total(total, scope)
 
 
 def _lots(user: FarmUser) -> list[Lot]:

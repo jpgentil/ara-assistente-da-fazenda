@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 AUTOMERGE_LABEL = "automerge"
+CRITICAL_LABEL = "critico"
 REQUIRED_CHECKS = ("Check", "Analyze")
 REQUIRED_BASE = "main"
 NOTICE = (
@@ -289,6 +290,8 @@ def blocked_reason(pr: dict, repo: str) -> str:
         return "Draft pull requests never auto-merge."
     if (pr.get("base") or {}).get("ref") != REQUIRED_BASE:
         return "Pull request does not target main."
+    if CRITICAL_LABEL in label_names(pr):
+        return "Pull request has the critico label. Fix the critical error first."
     if AUTOMERGE_LABEL not in label_names(pr):
         return "Pull request does not have the automerge label."
     return ""

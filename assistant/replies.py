@@ -47,8 +47,19 @@ def permission_denied() -> str:
     return "Você não pode fazer isso nesta fazenda. Fale com o responsável."
 
 
-def expense_total(amount) -> str:
-    return f"Total das despesas: {format_money(amount)}."
+def expense_question_unsupported() -> str:
+    return (
+        "Ainda não sei separar as despesas desse jeito. "
+        "Pergunte por um lote, um tipo de despesa, um dia, uma semana, um mês ou um ano."
+    )
+
+
+def _scope_suffix(scope) -> str:
+    return f" ({', '.join(scope)})" if scope else ""
+
+
+def expense_total(amount, scope=()) -> str:
+    return f"Total das despesas{_scope_suffix(scope)}: {format_money(amount)}."
 
 
 def _leftover_expenses(count: int) -> str:
@@ -57,10 +68,12 @@ def _leftover_expenses(count: int) -> str:
     return f"Ficaram de fora {count} despesas."
 
 
-def expense_list(rows, total) -> str:
+def expense_list(rows, total, scope=()) -> str:
+    if not rows and scope:
+        return f"Não achei despesas{_scope_suffix(scope)}."
     if not rows:
         return "Não há despesas nesta fazenda."
-    header = "Despesas desta fazenda:"
+    header = f"Despesas desta fazenda{_scope_suffix(scope)}:"
     footer = f"Total: {format_money(total)}."
     shown = []
     for index, (category, amount) in enumerate(rows):
