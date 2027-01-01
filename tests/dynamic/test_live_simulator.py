@@ -86,7 +86,7 @@ class LiveWhatsAppWebhookTests(LiveServerTestCase):
         call_command("seed_demo", verbosity=0)
 
     @override_settings(
-        WHATSAPP_VERIFY_TOKEN="verify-me",
+        WEBHOOK_TOKEN="verify-me",
         WHATSAPP_APP_SECRET=APP_SECRET,
     )
     def test_whatsapp_verification_and_text_message(self):

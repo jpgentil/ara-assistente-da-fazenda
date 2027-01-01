@@ -14,7 +14,7 @@ APP_SECRET = "test-app-secret"
 PHONE = "5595991000001"
 
 
-@override_settings(WHATSAPP_VERIFY_TOKEN="verify-me")
+@override_settings(WEBHOOK_TOKEN="verify-me")
 class WhatsAppWebhookVerificationTests(SimpleTestCase):
     def get_webhook(self, **params):
         return self.client.get("/webhooks/whatsapp", params, HTTP_HOST="localhost")
@@ -70,6 +70,26 @@ class WhatsAppWebhookVerificationTests(SimpleTestCase):
         )
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.content.decode("utf-8"), "forbidden")
+
+    @override_settings(WEBHOOK_TOKEN="verify-me")
+    def test_get_compares_the_required_webhook_token(self):
+        accepted = self.get_webhook(
+            **{
+                "hub.mode": "subscribe",
+                "hub.verify_token": "verify-me",
+                "hub.challenge": "1158201444",
+            }
+        )
+        rejected = self.get_webhook(
+            **{
+                "hub.mode": "subscribe",
+                "hub.verify_token": "wrong-token",
+                "hub.challenge": "1158201444",
+            }
+        )
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(accepted.content.decode("utf-8"), "1158201444")
+        self.assertEqual(rejected.status_code, 403)
 
 
 def whatsapp_payload(external_id: str, text: str = "bom dia") -> dict:
