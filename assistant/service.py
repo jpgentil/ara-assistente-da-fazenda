@@ -179,7 +179,11 @@ def _handle_correction(conversation, user, inbound, text, today) -> str:
         if extraction.intent != "unknown":
             draft["intent"] = extraction.intent
 
-    if draft.get("intent") == "expense" and _clears_expense_lot(text):
+    if (
+        draft.get("intent") == "expense"
+        and _clears_expense_lot(text)
+        and not _cites_lot(text, extraction)
+    ):
         fields = dict(draft.get("fields") or {})
         fields.pop("lot_code", None)
         draft["fields"] = fields
@@ -310,6 +314,12 @@ def _missing_fields(intent: str, fields: dict, uncertain: list) -> list[str]:
         if name in uncertain or fields.get(name) in (None, ""):
             missing.append(name)
     return missing
+
+
+def _cites_lot(text: str, extraction) -> bool:
+    if extraction.fields.get("lot_code"):
+        return True
+    return bool(re.search(r"\blote\s*\d+\b", (text or "").lower()))
 
 
 def _clears_expense_lot(text: str) -> bool:

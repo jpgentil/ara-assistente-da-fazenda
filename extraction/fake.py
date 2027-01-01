@@ -60,9 +60,9 @@ class FakeExtractor(Extractor):
         ):
             intent = "expense"
 
-        lot_match = re.search(r"\blote\s*(\d+)\b", lowered)
-        if lot_match:
-            fields["lot_code"] = int(lot_match.group(1))
+        lot_matches = re.findall(r"\blote\s*(\d+)\b", lowered)
+        if lot_matches:
+            fields["lot_code"] = int(lot_matches[-1])
 
         event_date = parse_relative_date(text, today)
         due_match = re.search(r"\bvence(?:\s+no)?(?:\s+dia)?\s+(\d{1,2})\b", lowered)

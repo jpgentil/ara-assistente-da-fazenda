@@ -176,6 +176,53 @@ class Phase1AssistantTests(TestCase):
         self.assertEqual(expense.amount, Decimal("800"))
         self.assertEqual(expense.category, "ração")
 
+    def test_correction_can_switch_to_another_cited_lot(self):
+        lot_two = Lot.objects.create(
+            farm=self.lot.farm,
+            name="Lote 2",
+            code=2,
+            head_count=20,
+            entry_date=date(2026, 9, 1),
+            entry_avg_weight_kg=Decimal("300"),
+        )
+        send("Comprei ração para o lote 1 hoje, 800 reais, já paguei", "cs-1")
+        send("não", "cs-2")
+        reply = send("não é do lote 1, é do lote 2", "cs-3")
+        self.assertIn("despesa do Lote 2", reply)
+        self.assertNotIn("despesa geral da fazenda", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+
+        send("sim", "cs-4")
+        expense = Expense.objects.get()
+        self.assertEqual(expense.lot, lot_two)
+        self.assertEqual(expense.farm, self.lot.farm)
+        self.assertEqual(expense.amount, Decimal("800"))
+
+    def test_correction_with_unknown_lot_asks_again(self):
+        send("Comprei ração para o lote 1 hoje, 800 reais, já paguei", "cu-1")
+        send("não", "cu-2")
+        reply = send("não é do lote 1, é do lote 99", "cu-3")
+        self.assertIn("Não achei esse lote nesta fazenda", reply)
+        self.assertIn("De qual lote", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+
+    def test_correction_with_lot_from_another_farm_asks_again(self):
+        other = Farm.objects.create(name="Outra Fazenda")
+        Lot.objects.create(
+            farm=other,
+            name="Lote 2",
+            code=2,
+            head_count=10,
+            entry_date=date(2026, 9, 1),
+            entry_avg_weight_kg=Decimal("300"),
+        )
+        send("Comprei ração para o lote 1 hoje, 800 reais, já paguei", "cf-1")
+        send("não", "cf-2")
+        reply = send("não é do lote 1, é do lote 2", "cf-3")
+        self.assertIn("Não achei esse lote nesta fazenda", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+        self.assertEqual(Expense.objects.filter(farm=other).count(), 0)
+
     def test_vaccine_example_confirms_then_saves(self):
         reply = send(
             "Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias",
@@ -378,6 +425,24 @@ class ExpenseAdminTests(TestCase):
             },
         )
         self.assertEqual(response.status_code, 200)
+        self.expense.refresh_from_db()
+        self.assertEqual(self.expense.lot, self.lot)
+        self.assertEqual(self.expense.farm, self.farm)
+
+    def test_admin_invalid_farm_shows_validation_error(self):
+        response = self.client.post(
+            f"/admin/herd/expense/{self.expense.id}/change/",
+            {
+                "farm": "abc",
+                "lot": self.lot.id,
+                "category": "sal",
+                "amount": "100.00",
+                "spent_on": "2026-12-30",
+                "paid": "on",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "fazenda")
         self.expense.refresh_from_db()
         self.assertEqual(self.expense.lot, self.lot)
         self.assertEqual(self.expense.farm, self.farm)
