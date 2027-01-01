@@ -322,7 +322,12 @@ class Phase1AssistantTests(TestCase):
 
     def test_records_stay_on_the_user_farm(self):
         other = Farm.objects.create(name="Outra Fazenda")
-        FarmUser.objects.create(farm=other, name="Outro", phone="5595991000002")
+        FarmUser.objects.create(
+            farm=other,
+            name="Outro",
+            phone="5595991000002",
+            role=FarmUser.Role.OWNER,
+        )
         Lot.objects.create(
             farm=other,
             name="Lote 1",

@@ -17,6 +17,7 @@ O código está em inglês. As mensagens ao fazendeiro estão em português simp
 - Despesa sem lote citado entra como gasto geral da fazenda
 - Ignora a mesma mensagem se ela chegar de novo
 - Separa os dados por fazenda
+- Usa o papel da pessoa na fazenda: dono, gerente ou funcionário
 - Mostra e corrige os registros no Django admin
 
 As fases de aviso diário, resumo semanal e painel web ainda não entram aqui.

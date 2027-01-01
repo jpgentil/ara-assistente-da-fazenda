@@ -13,11 +13,12 @@ class Command(BaseCommand):
         farm, _ = Farm.objects.get_or_create(name="Fazenda Demo")
         user, _ = FarmUser.objects.get_or_create(
             phone="5595991000001",
-            defaults={"farm": farm, "name": "Fazendeiro Demo", "is_active": True},
+            farm=farm,
+            defaults={
+                "name": "Fazendeiro Demo",
+                "is_active": True,
+            },
         )
-        if user.farm_id != farm.id:
-            user.farm = farm
-            user.save(update_fields=["farm"])
         lot, created = Lot.objects.get_or_create(
             farm=farm,
             code=1,

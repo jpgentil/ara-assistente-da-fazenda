@@ -43,6 +43,39 @@ def unknown_phone() -> str:
     return "Não encontrei este telefone. Fale com o responsável da fazenda."
 
 
+def permission_denied() -> str:
+    return "Você não pode fazer isso nesta fazenda. Fale com o responsável."
+
+
+def expense_total(amount) -> str:
+    return f"Total das despesas: {format_money(amount)}."
+
+
+def expense_list(rows, total) -> str:
+    if not rows:
+        return "Não há despesas nesta fazenda."
+    lines = ["Despesas desta fazenda:"]
+    for category, amount in rows:
+        lines.append(f"{category}, {format_money(amount)}")
+    lines.append(f"Total: {format_money(total)}.")
+    return "\n".join(lines)
+
+
+def ask_farm(farms) -> str:
+    lines = ["Você está em mais de uma fazenda. Responda com o número:"]
+    for index, farm in enumerate(farms, start=1):
+        lines.append(f"{index}) {farm.name}")
+    return "\n".join(lines)
+
+
+def farm_selected(name: str) -> str:
+    return f"Certo, {name}. Pode mandar a pesagem, a vacina ou a despesa."
+
+
+def farm_choice_failed(farms) -> str:
+    return "Não entendi a fazenda. " + ask_farm(farms)
+
+
 def empty_message() -> str:
     return "Mande a pesagem, a vacina ou a despesa por texto ou áudio."
 
