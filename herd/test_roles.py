@@ -140,16 +140,13 @@ class FarmRoleAssistantTests(TestCase):
             "wrk-e1",
             phone=WORKER_PHONE,
         )
-        self.assertIn("Lote 1", reply)
-        self.assertEqual(Expense.objects.count(), 0)
-
-        reply = send("sim", "wrk-e2", phone=WORKER_PHONE)
+        self.assertIn("despesa geral da fazenda", reply)
         self.assertIn("diesel", reply)
         self.assertIn("R$ 750", reply)
         self.assertIn("Confirma", reply)
         self.assertEqual(Expense.objects.count(), 0)
 
-        reply = send("sim", "wrk-e3", phone=WORKER_PHONE)
+        reply = send("sim", "wrk-e2", phone=WORKER_PHONE)
         self.assertEqual(reply, "Salvei a despesa.")
         expense = Expense.objects.get()
         self.assertEqual(expense.farm, self.farm)
