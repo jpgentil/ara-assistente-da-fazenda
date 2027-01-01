@@ -11,6 +11,8 @@ from assistant.replies import (
     audio_failed,
     confirmation,
     empty_message,
+    expense_list,
+    expense_total,
     extraction_failed,
     farm_choice_failed,
     farm_selected,
@@ -29,7 +31,7 @@ from extraction.dates import parse_day_only, parse_relative_date
 from extraction.factory import get_extractor
 from extraction.schema import ExtractionError
 from herd.models import Expense, FarmPhoneSession, FarmUser, Lot, Vaccination, Weighing
-from herd.permissions import can_record
+from herd.permissions import can_record, can_view
 from herd.phones import normalize_phone
 from messaging.models import Conversation, InboundMessage
 from messaging.types import InternalMessage
@@ -190,8 +192,59 @@ def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> 
     if not inbound.original_text:
         inbound.original_text = text
 
+    query_reply = _handle_financial_query(user, inbound, text)
+    if query_reply:
+        return query_reply
+
     conversation, _ = Conversation.objects.get_or_create(farm_user=user)
     return _advance(conversation, user, inbound, text, today)
+
+
+def _financial_query_kind(text: str) -> str | None:
+    lowered = (text or "").strip().lower()
+    if any(marker in lowered for marker in ("gastei", "comprei", "paguei")) and any(
+        token in lowered for token in ("reais", "r$")
+    ):
+        return None
+    if any(
+        marker in lowered
+        for marker in (
+            "total das despesas",
+            "total de despesas",
+            "quanto gastei",
+            "resumo financeiro",
+            "relatório financeiro",
+            "relatorio financeiro",
+        )
+    ):
+        return "total"
+    if any(
+        marker in lowered
+        for marker in (
+            "liste as despesas",
+            "lista de despesas",
+            "listar despesas",
+            "quais despesas",
+            "despesas anteriores",
+        )
+    ):
+        return "list"
+    return None
+
+
+def _handle_financial_query(user: FarmUser, inbound: InboundMessage, text: str) -> str | None:
+    kind = _financial_query_kind(text)
+    if kind is None:
+        return None
+    if not can_view(user.role, "expense"):
+        inbound.status = InboundMessage.Status.REJECTED
+        return permission_denied()
+    expenses = list(Expense.objects.filter(farm=user.farm).order_by("-spent_on", "-id"))
+    total = sum((item.amount for item in expenses), Decimal("0"))
+    inbound.status = InboundMessage.Status.RECEIVED
+    if kind == "list":
+        return expense_list([(item.category, item.amount) for item in expenses], total)
+    return expense_total(total)
 
 
 def _lots(user: FarmUser) -> list[Lot]:

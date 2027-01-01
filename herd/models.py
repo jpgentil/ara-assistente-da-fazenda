@@ -24,7 +24,7 @@ class FarmUser(models.Model):
     )
     name = models.CharField("nome", max_length=120)
     phone = models.CharField("telefone", max_length=32)
-    role = models.CharField("papel", max_length=16, choices=Role.choices, default=Role.OWNER)
+    role = models.CharField("papel", max_length=16, choices=Role.choices, blank=True)
     is_active = models.BooleanField("ativo", default=True)
 
     class Meta:
@@ -33,6 +33,14 @@ class FarmUser(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["farm", "phone"], name="unique_phone_per_farm")
         ]
+
+    def save(self, *args, **kwargs):
+        if self._state.adding:
+            from herd.membership import save_new_membership
+
+            save_new_membership(self, *args, **kwargs)
+            return
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.name} ({self.phone})"

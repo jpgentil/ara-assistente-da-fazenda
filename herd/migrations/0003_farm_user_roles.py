@@ -28,6 +28,11 @@ class Migration(migrations.Migration):
         ),
         migrations.AlterField(
             model_name='farmuser',
+            name='role',
+            field=models.CharField(blank=True, choices=[('owner', 'dono'), ('manager', 'gerente'), ('worker', 'funcionário')], max_length=16, verbose_name='papel'),
+        ),
+        migrations.AlterField(
+            model_name='farmuser',
             name='phone',
             field=models.CharField(max_length=32, verbose_name='telefone'),
         ),

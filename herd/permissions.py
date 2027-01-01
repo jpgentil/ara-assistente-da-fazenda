@@ -16,7 +16,7 @@ ALL_ACTIONS = HERD_RECORD_ACTIONS | HERD_VIEW_ACTIONS | MONEY_ACTIONS
 ROLE_ACTIONS = {
     "owner": ALL_ACTIONS,
     "manager": ALL_ACTIONS,
-    "worker": HERD_RECORD_ACTIONS | HERD_VIEW_ACTIONS,
+    "worker": HERD_RECORD_ACTIONS | HERD_VIEW_ACTIONS | frozenset({RECORD_EXPENSE}),
 }
 
 INTENT_RECORD_ACTION = {
@@ -50,9 +50,7 @@ def can_record(role: str, intent: str) -> bool:
     action = record_action_for(intent)
     if action is None:
         return False
-    if not allowed(role, action):
-        return False
-    return can_view(role, intent)
+    return allowed(role, action)
 
 
 def can_view(role: str, intent: str) -> bool:

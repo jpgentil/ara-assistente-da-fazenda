@@ -64,17 +64,18 @@ class PermissionMatrixTests(SimpleTestCase):
         ):
             self.assertTrue(allowed("manager", action), action)
 
-    def test_worker_records_and_views_herd_work_but_not_money(self):
+    def test_worker_records_herd_work_and_expense_but_cannot_view_money(self):
         for action in (
             RECORD_WEIGHING,
             RECORD_VACCINATION,
             RECORD_HANDLING,
+            RECORD_EXPENSE,
             VIEW_WEIGHING,
             VIEW_VACCINATION,
             VIEW_HANDLING,
         ):
             self.assertTrue(allowed("worker", action), action)
-        for action in (RECORD_EXPENSE, VIEW_EXPENSE, VIEW_AMOUNTS):
+        for action in (VIEW_EXPENSE, VIEW_AMOUNTS):
             self.assertFalse(allowed("worker", action), action)
 
     def test_unknown_role_or_action_is_denied(self):
@@ -86,7 +87,7 @@ class PermissionMatrixTests(SimpleTestCase):
     def test_record_and_view_follow_the_same_matrix(self):
         self.assertTrue(can_record("owner", "expense"))
         self.assertTrue(can_record("manager", "expense"))
-        self.assertFalse(can_record("worker", "expense"))
+        self.assertTrue(can_record("worker", "expense"))
         self.assertTrue(can_record("worker", "weighing"))
         self.assertTrue(can_record("worker", "vaccination"))
         self.assertTrue(can_record("worker", "handling"))

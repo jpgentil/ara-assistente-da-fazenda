@@ -7,7 +7,6 @@ from django.test import TestCase
 from assistant.service import handle_inbound
 from herd.models import Expense, Farm, FarmUser, Lot, Vaccination, Weighing
 from messaging.adapters import InternalAdapter
-from messaging.models import Conversation, InboundMessage
 
 TODAY = date(2026, 12, 30)
 OWNER_PHONE = "5595991000001"
@@ -135,52 +134,67 @@ class FarmRoleAssistantTests(TestCase):
         self.assertEqual(reply, "Salvei a vacina.")
         self.assertEqual(Vaccination.objects.filter(farm=self.farm).count(), 1)
 
-    def test_worker_cannot_record_expense_and_reply_hides_money(self):
+    def test_worker_records_expense_and_sees_only_the_amount_just_informed(self):
         reply = send(
-            "Comprei 20 sacos de sal, 1.900 reais, vence dia 10",
+            "Gastei 750 reais de diesel hoje, já paguei",
             "wrk-e1",
             phone=WORKER_PHONE,
         )
-        self.assertIn("não pode", reply.lower())
-        self.assertNotIn("R$", reply)
-        self.assertNotIn("1.900", reply)
-        self.assertNotIn("1900", reply)
-        self.assertNotIn("Confirma", reply)
-        self.assertNotIn("sal", reply.lower())
+        self.assertIn("Lote 1", reply)
         self.assertEqual(Expense.objects.count(), 0)
-        message = InboundMessage.objects.get(external_id="wrk-e1")
-        self.assertEqual(message.farm, self.farm)
-        self.assertNotEqual(message.status, InboundMessage.Status.AWAITING_CONFIRMATION)
 
         reply = send("sim", "wrk-e2", phone=WORKER_PHONE)
+        self.assertIn("diesel", reply)
+        self.assertIn("R$ 750", reply)
+        self.assertIn("Confirma", reply)
         self.assertEqual(Expense.objects.count(), 0)
-        self.assertNotIn("R$", reply)
-        self.assertNotEqual(reply, "Salvei a despesa.")
 
-    def test_worker_yes_does_not_save_expense_draft(self):
-        conversation = Conversation.objects.create(
-            farm_user=self.worker,
-            state=Conversation.State.CONFIRMING,
-            draft={
-                "intent": "expense",
-                "fields": {
-                    "lot_code": 1,
-                    "category": "sal",
-                    "amount": "1900",
-                    "spent_on": "2026-12-30",
-                    "paid": False,
-                    "due_on": "2027-01-10",
-                },
-                "uncertain": [],
-            },
+        reply = send("sim", "wrk-e3", phone=WORKER_PHONE)
+        self.assertEqual(reply, "Salvei a despesa.")
+        expense = Expense.objects.get()
+        self.assertEqual(expense.farm, self.farm)
+        self.assertEqual(expense.category, "diesel")
+        self.assertEqual(expense.amount, Decimal("750"))
+        self.assertTrue(expense.paid)
+
+    def test_worker_cannot_query_expense_totals_or_lists(self):
+        Expense.objects.create(
+            farm=self.farm,
+            lot=Lot.objects.get(farm=self.farm, code=1),
+            category="ração",
+            amount=Decimal("800.00"),
+            spent_on=TODAY,
+            paid=True,
         )
-        reply = send("sim", "wrk-draft-1", phone=WORKER_PHONE)
-        self.assertIn("não pode", reply.lower())
-        self.assertNotIn("R$", reply)
-        self.assertNotIn("1.900", reply)
-        self.assertEqual(Expense.objects.count(), 0)
-        conversation.refresh_from_db()
-        self.assertEqual(conversation.state, Conversation.State.IDLE)
+        for index, text in enumerate(
+            (
+                "Qual o total das despesas?",
+                "Liste as despesas",
+                "Quanto gastei?",
+                "Me manda o resumo financeiro",
+            ),
+            start=1,
+        ):
+            reply = send(text, f"wrk-q{index}", phone=WORKER_PHONE)
+            self.assertIn("não pode", reply.lower())
+            self.assertNotIn("R$", reply)
+            self.assertNotIn("800", reply)
+            self.assertNotIn("ração", reply.lower())
+            self.assertNotIn("racao", reply.lower())
+        self.assertEqual(Expense.objects.count(), 1)
+
+    def test_owner_can_query_expense_total(self):
+        Expense.objects.create(
+            farm=self.farm,
+            lot=Lot.objects.get(farm=self.farm, code=1),
+            category="ração",
+            amount=Decimal("800.00"),
+            spent_on=TODAY,
+            paid=True,
+        )
+        reply = send("Qual o total das despesas?", "own-q1")
+        self.assertIn("R$ 800", reply)
+        self.assertNotIn("não pode", reply.lower())
 
     def test_unlinked_phone_cannot_save_and_hears_no_farm_data(self):
         reply = send(
@@ -240,11 +254,7 @@ class FarmRoleAssistantTests(TestCase):
         self.assertIn("Fazenda Demo", reply)
         self.assertEqual(Expense.objects.count(), 0)
 
-        reply = send(
-            "Comprei 20 sacos de sal, 1.900 reais, vence dia 10",
-            "share-3",
-            phone=SHARED_PHONE,
-        )
+        reply = send("Qual o total das despesas?", "share-3", phone=SHARED_PHONE)
         self.assertIn("não pode", reply.lower())
         self.assertNotIn("R$", reply)
         self.assertEqual(Expense.objects.count(), 0)

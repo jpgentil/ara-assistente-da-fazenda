@@ -17,12 +17,8 @@ class Command(BaseCommand):
             defaults={
                 "name": "Fazendeiro Demo",
                 "is_active": True,
-                "role": FarmUser.Role.OWNER,
             },
         )
-        if user.role != FarmUser.Role.OWNER:
-            user.role = FarmUser.Role.OWNER
-            user.save(update_fields=["role"])
         lot, created = Lot.objects.get_or_create(
             farm=farm,
             code=1,
