@@ -2,6 +2,8 @@ from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.test import Client, TestCase
 
@@ -145,6 +147,35 @@ class Phase1AssistantTests(TestCase):
         self.assertEqual(expense.lot, self.lot)
         self.assertEqual(Expense.objects.filter(farm=other).count(), 0)
 
+    def test_correction_without_lot_keeps_the_cited_lot(self):
+        send("Comprei ração para o lote 1 hoje, 800 reais, já paguei", "ck-1")
+        send("não", "ck-2")
+        reply = send("foram 750 reais", "ck-3")
+        self.assertIn("despesa do Lote 1", reply)
+        self.assertIn("R$ 750", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+
+        send("sim", "ck-4")
+        expense = Expense.objects.get()
+        self.assertEqual(expense.lot, self.lot)
+        self.assertEqual(expense.amount, Decimal("750"))
+
+    def test_correction_can_clear_lot_to_general_expense(self):
+        send("Comprei ração para o lote 1 hoje, 800 reais, já paguei", "cg-1")
+        send("não", "cg-2")
+        reply = send("não é de lote, é despesa geral", "cg-3")
+        self.assertIn("despesa geral da fazenda", reply)
+        self.assertNotIn("Lote 1", reply)
+        self.assertIn("R$ 800", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+
+        send("sim", "cg-4")
+        expense = Expense.objects.get()
+        self.assertIsNone(expense.lot)
+        self.assertEqual(expense.farm, self.lot.farm)
+        self.assertEqual(expense.amount, Decimal("800"))
+        self.assertEqual(expense.category, "ração")
+
     def test_vaccine_example_confirms_then_saves(self):
         reply = send(
             "Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias",
@@ -244,6 +275,112 @@ class Phase1AssistantTests(TestCase):
         vaccine = Vaccination.objects.get()
         self.assertEqual(vaccine.farm, other)
         self.assertEqual(Weighing.objects.filter(farm=self.lot.farm).count(), 0)
+
+
+class ExpenseIsolationTests(TestCase):
+    def setUp(self):
+        call_command("seed_demo", verbosity=0)
+        self.farm = Farm.objects.get(name="Fazenda Demo")
+        self.lot = Lot.objects.get(farm=self.farm, code=1)
+        self.other = Farm.objects.create(name="Outra Fazenda")
+        self.other_lot = Lot.objects.create(
+            farm=self.other,
+            name="Lote 2",
+            code=2,
+            head_count=10,
+            entry_date=date(2026, 9, 1),
+            entry_avg_weight_kg=Decimal("300"),
+        )
+
+    def test_expense_clean_rejects_lot_from_another_farm(self):
+        expense = Expense(
+            farm=self.farm,
+            lot=self.other_lot,
+            category="sal",
+            amount=Decimal("100.00"),
+            spent_on=date(2026, 12, 30),
+            paid=True,
+        )
+        with self.assertRaises(ValidationError):
+            expense.full_clean()
+
+    def test_expense_save_rejects_lot_from_another_farm(self):
+        with self.assertRaises(ValidationError):
+            Expense.objects.create(
+                farm=self.farm,
+                lot=self.other_lot,
+                category="sal",
+                amount=Decimal("100.00"),
+                spent_on=date(2026, 12, 30),
+                paid=True,
+            )
+        self.assertEqual(Expense.objects.count(), 0)
+
+    def test_deleting_lot_keeps_expense_as_general(self):
+        expense = Expense.objects.create(
+            farm=self.farm,
+            lot=self.lot,
+            category="ração",
+            amount=Decimal("800.00"),
+            spent_on=date(2026, 12, 30),
+            paid=True,
+        )
+        self.lot.delete()
+        expense.refresh_from_db()
+        self.assertIsNone(expense.lot)
+        self.assertEqual(expense.farm, self.farm)
+        self.assertEqual(expense.amount, Decimal("800.00"))
+        self.assertEqual(Expense.objects.count(), 1)
+
+
+class ExpenseAdminTests(TestCase):
+    def setUp(self):
+        call_command("seed_demo", verbosity=0)
+        self.farm = Farm.objects.get(name="Fazenda Demo")
+        self.lot = Lot.objects.get(farm=self.farm, code=1)
+        self.other = Farm.objects.create(name="Outra Fazenda")
+        self.other_lot = Lot.objects.create(
+            farm=self.other,
+            name="Lote 2",
+            code=2,
+            head_count=10,
+            entry_date=date(2026, 9, 1),
+            entry_avg_weight_kg=Decimal("300"),
+        )
+        self.user = User.objects.create_superuser("admin", "admin@example.com", "pass")
+        self.client = Client()
+        self.client.force_login(self.user)
+        self.expense = Expense.objects.create(
+            farm=self.farm,
+            lot=self.lot,
+            category="sal",
+            amount=Decimal("100.00"),
+            spent_on=date(2026, 12, 30),
+            paid=True,
+        )
+
+    def test_admin_change_form_lists_only_lots_from_the_expense_farm(self):
+        response = self.client.get(f"/admin/herd/expense/{self.expense.id}/change/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Lote 1")
+        self.assertNotContains(response, "Lote 2")
+
+    def test_admin_save_rejects_lot_from_another_farm(self):
+        response = self.client.post(
+            f"/admin/herd/expense/{self.expense.id}/change/",
+            {
+                "farm": self.farm.id,
+                "lot": self.other_lot.id,
+                "category": "sal",
+                "amount": "100.00",
+                "spent_on": "2026-12-30",
+                "paid": "on",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.expense.refresh_from_db()
+        self.assertEqual(self.expense.lot, self.lot)
+        self.assertEqual(self.expense.farm, self.farm)
 
 
 class WebhookTests(TestCase):

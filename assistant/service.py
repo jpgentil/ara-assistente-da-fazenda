@@ -1,3 +1,4 @@
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -178,6 +179,11 @@ def _handle_correction(conversation, user, inbound, text, today) -> str:
         if extraction.intent != "unknown":
             draft["intent"] = extraction.intent
 
+    if draft.get("intent") == "expense" and _clears_expense_lot(text):
+        fields = dict(draft.get("fields") or {})
+        fields.pop("lot_code", None)
+        draft["fields"] = fields
+
     if draft.get("intent") in (None, "unknown"):
         inbound.status = InboundMessage.Status.NEEDS_INFO
         conversation.state = Conversation.State.CORRECTING
@@ -306,10 +312,24 @@ def _missing_fields(intent: str, fields: dict, uncertain: list) -> list[str]:
     return missing
 
 
+def _clears_expense_lot(text: str) -> bool:
+    lowered = (text or "").lower()
+    markers = (
+        "não é de lote",
+        "nao é de lote",
+        "não é do lote",
+        "nao é do lote",
+        "nao e de lote",
+        "nao e do lote",
+        "despesa geral",
+        "gasto geral",
+        "sem lote",
+    )
+    return any(marker in lowered for marker in markers)
+
+
 def _parse_lot_answer(text: str):
     lowered = text.lower()
-    import re
-
     match = re.search(r"\blote\s*(\d+)\b", lowered)
     if match:
         return int(match.group(1))
