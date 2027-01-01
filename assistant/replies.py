@@ -51,6 +51,12 @@ def expense_total(amount) -> str:
     return f"Total das despesas: {format_money(amount)}."
 
 
+def _leftover_expenses(count: int) -> str:
+    if count == 1:
+        return "Ficou de fora 1 despesa."
+    return f"Ficaram de fora {count} despesas."
+
+
 def expense_list(rows, total) -> str:
     if not rows:
         return "Não há despesas nesta fazenda."
@@ -60,7 +66,7 @@ def expense_list(rows, total) -> str:
     for index, (category, amount) in enumerate(rows):
         line = f"{category}, {format_money(amount)}"
         leftover = len(rows) - index - 1
-        extra = [f"Ficaram de fora {leftover} despesas."] if leftover else []
+        extra = [_leftover_expenses(leftover)] if leftover else []
         candidate = "\n".join([header, *shown, line, *extra, footer])
         if len(candidate) > 4096:
             break
@@ -68,7 +74,7 @@ def expense_list(rows, total) -> str:
     leftover = len(rows) - len(shown)
     parts = [header, *shown]
     if leftover:
-        parts.append(f"Ficaram de fora {leftover} despesas.")
+        parts.append(_leftover_expenses(leftover))
     parts.append(footer)
     return "\n".join(parts)[:4096]
 

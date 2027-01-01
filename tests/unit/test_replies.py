@@ -88,3 +88,10 @@ class ReplyHelperTests(SimpleTestCase):
         self.assertIn("item-0", text)
         self.assertNotIn("item-399", text)
         self.assertRegex(text, r"Ficaram de fora \d+ despesas\.")
+
+    def test_expense_list_uses_singular_when_one_expense_is_left_out(self):
+        long_name = "x" * 2100
+        text = expense_list([(long_name, "100"), (long_name, "100")], "200")
+        self.assertLessEqual(len(text), 4096)
+        self.assertIn("Ficou de fora 1 despesa.", text)
+        self.assertNotIn("Ficaram de fora 1 despesas.", text)

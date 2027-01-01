@@ -201,13 +201,17 @@ def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> 
     return _advance(conversation, user, inbound, text, today)
 
 
+def _looks_like_expense_amount(text: str) -> bool:
+    if "r$" in text or "reais" in text:
+        return True
+    if re.search(r",\s*\d", text):
+        return True
+    return bool(re.search(r"\b(?:gastei|comprei|paguei)\s+\d", text))
+
+
 def _financial_query_kind(text: str) -> str | None:
     lowered = (text or "").strip().lower()
-    if any(char.isdigit() for char in lowered):
-        return None
-    if any(marker in lowered for marker in ("gastei", "comprei", "paguei")) and any(
-        token in lowered for token in ("reais", "r$")
-    ):
+    if _looks_like_expense_amount(lowered):
         return None
     if any(
         marker in lowered

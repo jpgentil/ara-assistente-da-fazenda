@@ -195,15 +195,7 @@ class FarmRoleAssistantTests(TestCase):
 
     def test_owner_expense_without_reais_is_recorded_not_queried(self):
         reply = send("gastei 300 no diesel", "own-rec1")
-        self.assertNotIn("Total das despesas", reply)
-        self.assertNotIn("não pode", reply.lower())
-        self.assertTrue(
-            "300" in reply
-            or "valor" in reply.lower()
-            or "Confirma" in reply
-            or "paga" in reply.lower()
-            or "diesel" in reply.lower()
-        )
+        self.assertEqual(reply, "Qual foi o valor?")
         self.assertEqual(Expense.objects.count(), 0)
 
     def test_owner_month_spending_question_is_a_query(self):
@@ -218,6 +210,27 @@ class FarmRoleAssistantTests(TestCase):
         reply = send("quanto gastei esse mês?", "own-q2")
         self.assertIn("R$ 800", reply)
         self.assertNotIn("Qual foi o valor", reply)
+
+    def test_owner_spending_questions_with_year_day_or_lot_stay_queries(self):
+        Expense.objects.create(
+            farm=self.farm,
+            lot=Lot.objects.get(farm=self.farm, code=1),
+            category="ração",
+            amount=Decimal("800.00"),
+            spent_on=TODAY,
+            paid=True,
+        )
+        for index, text in enumerate(
+            (
+                "quanto gastei em 2026?",
+                "quanto gastei dia 10",
+                "total de despesas do lote 3",
+            )
+        ):
+            reply = send(text, f"own-q-digit-{index}")
+            self.assertIn("R$ 800", reply)
+            self.assertNotIn("Qual foi o valor", reply)
+            self.assertNotIn("De qual lote", reply)
 
     def test_unlinked_phone_cannot_save_and_hears_no_farm_data(self):
         reply = send(
