@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from django.core.management import call_command
 from django.db import IntegrityError, OperationalError, connection, transaction
+from django.db.models import Model
 from django.test import TestCase, TransactionTestCase
 
 from herd.models import Farm, FarmUser, Lot
@@ -134,6 +135,32 @@ class FarmMembershipRetryTests(TestCase):
         user, calls = self._create_after_errors([error])
         self.assertEqual(user.role, FarmUser.Role.OWNER)
         self.assertEqual(calls, 2)
+
+    def test_retry_chooses_the_automatic_role_again(self):
+        real_save = Model.save
+        for index, role in enumerate(FarmUser.Role.values):
+            farm = Farm.objects.create(name=f"Fazenda Papel {index}")
+            failures = [OperationalError("database is locked")]
+
+            def flaky_save(instance, *args, failures=failures, **kwargs):
+                if getattr(instance, "name", "") == "Novo" and failures:
+                    raise failures.pop()
+                return real_save(instance, *args, **kwargs)
+
+            def other_user_joins(_, farm=farm, role=role, index=index):
+                FarmUser.objects.create(
+                    farm=farm, name="Outro", phone=f"559599100071{index}", role=role
+                )
+
+            with (
+                self.subTest(role=role),
+                patch.object(Model, "save", flaky_save),
+                patch("herd.membership.time.sleep", other_user_joins),
+            ):
+                user = FarmUser.objects.create(farm=farm, name="Novo", phone=f"559599100072{index}")
+                self.assertEqual(user.role, FarmUser.Role.WORKER)
+                user.refresh_from_db()
+                self.assertEqual(user.role, FarmUser.Role.WORKER)
 
     def test_missing_table_error_is_not_retried(self):
         farm = Farm.objects.create(name="Fazenda Sem Tabela")

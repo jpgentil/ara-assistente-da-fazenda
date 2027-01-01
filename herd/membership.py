@@ -52,6 +52,8 @@ def save_new_membership(user: FarmUser, *args, **kwargs) -> None:
     auto_role = not user.role
     last_error = None
     for attempt in range(8):
+        if auto_role:
+            user.role = ""
         try:
             with transaction.atomic():
                 Farm.objects.select_for_update().get(pk=user.farm_id)
