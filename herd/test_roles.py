@@ -193,6 +193,18 @@ class FarmRoleAssistantTests(TestCase):
         self.assertIn("R$ 800", reply)
         self.assertNotIn("não pode", reply.lower())
 
+    def test_owner_expense_without_reais_is_recorded_not_queried(self):
+        reply = send("quanto gastei de diesel ontem, 300", "own-rec1")
+        self.assertNotIn("Total das despesas", reply)
+        self.assertNotIn("não pode", reply.lower())
+        self.assertTrue(
+            "300" in reply
+            or "valor" in reply.lower()
+            or "Confirma" in reply
+            or "paga" in reply.lower()
+        )
+        self.assertEqual(Expense.objects.count(), 0)
+
     def test_unlinked_phone_cannot_save_and_hears_no_farm_data(self):
         reply = send(
             "Comprei 20 sacos de sal, 1.900 reais, vence dia 10",

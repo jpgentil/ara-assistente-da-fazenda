@@ -54,11 +54,17 @@ def expense_total(amount) -> str:
 def expense_list(rows, total) -> str:
     if not rows:
         return "Não há despesas nesta fazenda."
-    lines = ["Despesas desta fazenda:"]
+    header = "Despesas desta fazenda:"
+    footer = f"Total: {format_money(total)}."
+    lines = [header]
     for category, amount in rows:
+        candidate = "\n".join([*lines, f"{category}, {format_money(amount)}", footer])
+        if len(candidate) > 4096:
+            break
         lines.append(f"{category}, {format_money(amount)}")
-    lines.append(f"Total: {format_money(total)}.")
-    return "\n".join(lines)
+    lines.append(footer)
+    text = "\n".join(lines)
+    return text[:4096]
 
 
 def ask_farm(farms) -> str:

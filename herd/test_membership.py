@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.core.management import call_command
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, TransactionTestCase
 
 from herd.models import Farm, FarmUser, Lot
@@ -52,6 +52,23 @@ class FarmMembershipRoleTests(TestCase):
         user = FarmUser.objects.get(phone="5595991000001")
         self.assertEqual(user.role, FarmUser.Role.OWNER)
         self.assertEqual(Lot.objects.filter(farm=user.farm, code=1).count(), 1)
+
+    def test_database_rejects_a_second_owner_on_the_same_farm(self):
+        farm = Farm.objects.create(name="Fazenda Unica")
+        FarmUser.objects.create(
+            farm=farm,
+            name="Dono",
+            phone="5595991000501",
+            role=FarmUser.Role.OWNER,
+        )
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            FarmUser.objects.create(
+                farm=farm,
+                name="Outro Dono",
+                phone="5595991000502",
+                role=FarmUser.Role.OWNER,
+            )
+        self.assertEqual(FarmUser.objects.filter(farm=farm, role=FarmUser.Role.OWNER).count(), 1)
 
 
 class FarmMembershipRaceTests(TransactionTestCase):

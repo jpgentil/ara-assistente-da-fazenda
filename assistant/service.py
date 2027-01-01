@@ -203,6 +203,8 @@ def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> 
 
 def _financial_query_kind(text: str) -> str | None:
     lowered = (text or "").strip().lower()
+    if any(char.isdigit() for char in lowered):
+        return None
     if any(marker in lowered for marker in ("gastei", "comprei", "paguei")) and any(
         token in lowered for token in ("reais", "r$")
     ):

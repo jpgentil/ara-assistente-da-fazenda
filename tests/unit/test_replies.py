@@ -4,6 +4,7 @@ from django.test import SimpleTestCase
 
 from assistant.replies import (
     confirmation,
+    expense_list,
     format_kg,
     format_money,
     is_no,
@@ -78,3 +79,10 @@ class ReplyHelperTests(SimpleTestCase):
         self.assertNotIn("Lote 1", general)
         self.assertIn("sim ou não", with_lot)
         self.assertIn("sim ou não", general)
+
+    def test_expense_list_stays_within_whatsapp_limit(self):
+        rows = [(f"item-{index}", "100") for index in range(400)]
+        text = expense_list(rows, "40000")
+        self.assertLessEqual(len(text), 4096)
+        self.assertIn("Total:", text)
+        self.assertIn("item-0", text)

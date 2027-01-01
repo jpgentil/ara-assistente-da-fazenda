@@ -32,7 +32,12 @@ class FarmUser(models.Model):
         verbose_name = "usuário"
         verbose_name_plural = "usuários"
         constraints = [
-            models.UniqueConstraint(fields=["farm", "phone"], name="unique_phone_per_farm")
+            models.UniqueConstraint(fields=["farm", "phone"], name="unique_phone_per_farm"),
+            models.UniqueConstraint(
+                fields=["farm"],
+                condition=models.Q(role="owner"),
+                name="unique_owner_per_farm",
+            ),
         ]
 
     def save(self, *args, **kwargs):
