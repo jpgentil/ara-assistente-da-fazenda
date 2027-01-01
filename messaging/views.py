@@ -1,5 +1,7 @@
+import hashlib
 import hmac
 import json
+import logging
 
 from django.conf import settings
 from django.http import HttpResponse, JsonResponse
@@ -8,6 +10,8 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from assistant.service import handle_inbound
 from messaging.adapters import InternalAdapter, WhatsAppAdapter
+
+logger = logging.getLogger(__name__)
 
 
 def _unauthorized():
@@ -26,6 +30,21 @@ def _check_token(request) -> bool:
         return True
     provided = request.headers.get("X-Webhook-Token") or ""
     return _tokens_match(provided, expected)
+
+
+def _whatsapp_signature_is_valid(raw_body: bytes, header: str, secret: str) -> bool:
+    if not secret or not header.startswith("sha256="):
+        return False
+    provided = header.removeprefix("sha256=")
+    expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    if len(provided) != len(expected):
+        return False
+    return hmac.compare_digest(provided, expected)
+
+
+def _reject_whatsapp_signature():
+    logger.warning("Rejected WhatsApp webhook signature.")
+    return HttpResponse("forbidden", status=403)
 
 
 @csrf_exempt
@@ -55,8 +74,13 @@ def whatsapp_webhook(request):
             return HttpResponse(challenge, content_type="text/plain")
         return HttpResponse("forbidden", status=403)
 
+    raw_body = request.body
+    signature = request.headers.get("X-Hub-Signature-256") or ""
+    if not _whatsapp_signature_is_valid(raw_body, signature, settings.WHATSAPP_APP_SECRET):
+        return _reject_whatsapp_signature()
+
     try:
-        payload = json.loads(request.body.decode("utf-8") or "{}")
+        payload = json.loads(raw_body.decode("utf-8") or "{}")
     except json.JSONDecodeError:
         return JsonResponse({"error": "invalid payload"}, status=400)
 

@@ -116,7 +116,7 @@ if not DEBUG:
     SECURE_REFERRER_POLICY = "same-origin"
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
-WEBHOOK_TOKEN = os.environ.get("WEBHOOK_TOKEN", "")
+WEBHOOK_TOKEN = os.environ.get("WEBHOOK_TOKEN", "").strip()
 EXTRACTION_PROVIDER = os.environ.get("EXTRACTION_PROVIDER", "fake")
 TRANSCRIPTION_PROVIDER = os.environ.get("TRANSCRIPTION_PROVIDER", "fake")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
@@ -128,3 +128,19 @@ WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "whisper-1")
 WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN", "")
 WHATSAPP_ACCESS_TOKEN = os.environ.get("WHATSAPP_ACCESS_TOKEN", "")
 WHATSAPP_PHONE_NUMBER_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
+WHATSAPP_APP_SECRET = os.environ.get("WHATSAPP_APP_SECRET", "").strip()
+if not DEBUG:
+    missing = [
+        name
+        for name, value in (
+            ("WEBHOOK_TOKEN", WEBHOOK_TOKEN),
+            ("WHATSAPP_APP_SECRET", WHATSAPP_APP_SECRET),
+        )
+        if not value
+    ]
+    if missing:
+        raise ImproperlyConfigured(
+            "Missing required settings when DJANGO_DEBUG is off: "
+            + ", ".join(missing)
+            + ". Fix: set them in the environment."
+        )
