@@ -47,18 +47,49 @@ def permission_denied() -> str:
     return "Você não pode fazer isso nesta fazenda. Fale com o responsável."
 
 
-def expense_total(amount) -> str:
-    return f"Total das despesas: {format_money(amount)}."
+def expense_question_unsupported() -> str:
+    return (
+        "Ainda não sei separar as despesas desse jeito. "
+        "Pergunte por um lote, um tipo de despesa, um dia, uma semana, um mês ou um ano."
+    )
 
 
-def expense_list(rows, total) -> str:
+def _scope_suffix(scope) -> str:
+    return f" ({', '.join(scope)})" if scope else ""
+
+
+def expense_total(amount, scope=()) -> str:
+    return f"Total das despesas{_scope_suffix(scope)}: {format_money(amount)}."
+
+
+def _leftover_expenses(count: int) -> str:
+    if count == 1:
+        return "Ficou de fora 1 despesa."
+    return f"Ficaram de fora {count} despesas."
+
+
+def expense_list(rows, total, scope=()) -> str:
+    if not rows and scope:
+        return f"Não achei despesas{_scope_suffix(scope)}."
     if not rows:
         return "Não há despesas nesta fazenda."
-    lines = ["Despesas desta fazenda:"]
-    for category, amount in rows:
-        lines.append(f"{category}, {format_money(amount)}")
-    lines.append(f"Total: {format_money(total)}.")
-    return "\n".join(lines)
+    header = f"Despesas desta fazenda{_scope_suffix(scope)}:"
+    footer = f"Total: {format_money(total)}."
+    shown = []
+    for index, (category, amount) in enumerate(rows):
+        line = f"{category}, {format_money(amount)}"
+        leftover = len(rows) - index - 1
+        extra = [_leftover_expenses(leftover)] if leftover else []
+        candidate = "\n".join([header, *shown, line, *extra, footer])
+        if len(candidate) > 4096:
+            break
+        shown.append(line)
+    leftover = len(rows) - len(shown)
+    parts = [header, *shown]
+    if leftover:
+        parts.append(_leftover_expenses(leftover))
+    parts.append(footer)
+    return "\n".join(parts)[:4096]
 
 
 def ask_farm(farms) -> str:

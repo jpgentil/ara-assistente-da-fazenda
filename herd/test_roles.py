@@ -193,6 +193,119 @@ class FarmRoleAssistantTests(TestCase):
         self.assertIn("R$ 800", reply)
         self.assertNotIn("não pode", reply.lower())
 
+    def test_owner_expense_without_reais_is_recorded_not_queried(self):
+        reply = send("gastei 300 no diesel", "own-rec1")
+        self.assertEqual(reply, "Qual foi o valor?")
+        self.assertEqual(Expense.objects.count(), 0)
+
+    def test_owner_month_spending_question_is_a_query(self):
+        lot = Lot.objects.get(farm=self.farm, code=1)
+        Expense.objects.create(
+            farm=self.farm,
+            lot=lot,
+            category="ração",
+            amount=Decimal("800.00"),
+            spent_on=TODAY,
+            paid=True,
+        )
+        Expense.objects.create(
+            farm=self.farm,
+            lot=lot,
+            category="sal",
+            amount=Decimal("200.00"),
+            spent_on=date(2026, 11, 15),
+            paid=True,
+        )
+        reply = send("quanto gastei esse mês?", "own-q2")
+        self.assertIn("R$ 800", reply)
+        self.assertNotIn("R$ 1.000", reply)
+        self.assertNotIn("Qual foi o valor", reply)
+
+    def test_owner_year_question_filters_that_year(self):
+        lot = Lot.objects.get(farm=self.farm, code=1)
+        Expense.objects.create(
+            farm=self.farm,
+            lot=lot,
+            category="ração",
+            amount=Decimal("800.00"),
+            spent_on=TODAY,
+            paid=True,
+        )
+        Expense.objects.create(
+            farm=self.farm,
+            lot=lot,
+            category="sal",
+            amount=Decimal("200.00"),
+            spent_on=date(2025, 12, 30),
+            paid=True,
+        )
+        reply = send("quanto gastei em 2026?", "own-q-year")
+        self.assertIn("R$ 800", reply)
+        self.assertNotIn("R$ 1.000", reply)
+        self.assertNotIn("Qual foi o valor", reply)
+
+    def test_owner_day_question_filters_that_day(self):
+        lot = Lot.objects.get(farm=self.farm, code=1)
+        Expense.objects.create(
+            farm=self.farm,
+            lot=lot,
+            category="ração",
+            amount=Decimal("800.00"),
+            spent_on=TODAY,
+            paid=True,
+        )
+        Expense.objects.create(
+            farm=self.farm,
+            lot=lot,
+            category="diesel",
+            amount=Decimal("300.00"),
+            spent_on=date(2026, 12, 10),
+            paid=True,
+        )
+        reply = send("quanto gastei dia 10", "own-q-day")
+        self.assertIn("R$ 300", reply)
+        self.assertNotIn("R$ 800", reply)
+        self.assertNotIn("R$ 1.100", reply)
+        self.assertNotIn("Qual foi o valor", reply)
+
+    def test_owner_lot_question_filters_that_lot(self):
+        lot_one = Lot.objects.get(farm=self.farm, code=1)
+        lot_three = make_lot(self.farm, code=3, name="Lote 3")
+        Expense.objects.create(
+            farm=self.farm,
+            lot=lot_one,
+            category="ração",
+            amount=Decimal("800.00"),
+            spent_on=TODAY,
+            paid=True,
+        )
+        Expense.objects.create(
+            farm=self.farm,
+            lot=lot_three,
+            category="sal",
+            amount=Decimal("150.00"),
+            spent_on=TODAY,
+            paid=True,
+        )
+        reply = send("total de despesas do lote 3", "own-q-lot")
+        self.assertIn("R$ 150", reply)
+        self.assertNotIn("R$ 800", reply)
+        self.assertNotIn("R$ 950", reply)
+        self.assertNotIn("Qual foi o valor", reply)
+
+    def test_owner_unknown_lot_question_does_not_use_another_lot_total(self):
+        Expense.objects.create(
+            farm=self.farm,
+            lot=Lot.objects.get(farm=self.farm, code=1),
+            category="ração",
+            amount=Decimal("800.00"),
+            spent_on=TODAY,
+            paid=True,
+        )
+        reply = send("total de despesas do lote 3", "own-q-missing-lot")
+        self.assertIn("Não achei esse lote nesta fazenda", reply)
+        self.assertNotIn("R$ 800", reply)
+
     def test_unlinked_phone_cannot_save_and_hears_no_farm_data(self):
         reply = send(
             "Comprei 20 sacos de sal, 1.900 reais, vence dia 10",

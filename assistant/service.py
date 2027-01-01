@@ -5,6 +5,12 @@ from decimal import Decimal
 from django.db import IntegrityError, transaction
 
 from assistant import clock
+from assistant.expense_query import (
+    UnsupportedQuestion,
+    category_matches,
+    parse_expense_query,
+    question_kind,
+)
 from assistant.replies import (
     ask_correction,
     ask_farm,
@@ -13,6 +19,7 @@ from assistant.replies import (
     confirmation,
     empty_message,
     expense_list,
+    expense_question_unsupported,
     expense_total,
     extraction_failed,
     farm_choice_failed,
@@ -193,7 +200,7 @@ def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> 
     if not inbound.original_text:
         inbound.original_text = text
 
-    query_reply = _handle_financial_query(user, inbound, text)
+    query_reply = _handle_financial_query(user, inbound, text, today)
     if query_reply:
         return query_reply
 
@@ -201,51 +208,50 @@ def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> 
     return _advance(conversation, user, inbound, text, today)
 
 
-def _financial_query_kind(text: str) -> str | None:
-    lowered = (text or "").strip().lower()
-    if any(marker in lowered for marker in ("gastei", "comprei", "paguei")) and any(
-        token in lowered for token in ("reais", "r$")
-    ):
-        return None
-    if any(
-        marker in lowered
-        for marker in (
-            "total das despesas",
-            "total de despesas",
-            "quanto gastei",
-            "resumo financeiro",
-            "relatório financeiro",
-            "relatorio financeiro",
-        )
-    ):
-        return "total"
-    if any(
-        marker in lowered
-        for marker in (
-            "liste as despesas",
-            "lista de despesas",
-            "listar despesas",
-            "quais despesas",
-            "despesas anteriores",
-        )
-    ):
-        return "list"
-    return None
-
-
-def _handle_financial_query(user: FarmUser, inbound: InboundMessage, text: str) -> str | None:
-    kind = _financial_query_kind(text)
+def _handle_financial_query(
+    user: FarmUser, inbound: InboundMessage, text: str, today: date
+) -> str | None:
+    kind = question_kind(text)
     if kind is None:
         return None
     if not can_view(user.role, "expense"):
         inbound.status = InboundMessage.Status.REJECTED
         return permission_denied()
-    expenses = list(Expense.objects.filter(farm=user.farm).order_by("-spent_on", "-id"))
-    total = sum((item.amount for item in expenses), Decimal("0"))
+    try:
+        query = parse_expense_query(text, today)
+    except UnsupportedQuestion:
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        return expense_question_unsupported()
+
+    expenses = Expense.objects.filter(farm=user.farm)
+    scope = []
+    if query.lot_code is not None:
+        lot = _lot_by_code(user, query.lot_code)
+        if lot is None:
+            inbound.status = InboundMessage.Status.NEEDS_INFO
+            return lot_missing_on_farm()
+        expenses = expenses.filter(lot=lot)
+        scope.append(lot.name)
+    if query.period:
+        expenses = expenses.filter(spent_on__range=(query.period.start, query.period.end))
+        scope.append(query.period.label)
+    if query.category_words:
+        known = Expense.objects.filter(farm=user.farm).values_list("category", flat=True)
+        matching = sorted({name for name in known if category_matches(name, query.category_words)})
+        if not matching:
+            inbound.status = InboundMessage.Status.NEEDS_INFO
+            return expense_question_unsupported()
+        expenses = expenses.filter(category__in=matching)
+        scope.insert(
+            0, " ".join(query.category_words) if len(matching) > 3 else " e ".join(matching)
+        )
+
+    rows = list(expenses.order_by("-spent_on", "-id"))
+    total = sum((item.amount for item in rows), Decimal("0"))
     inbound.status = InboundMessage.Status.RECEIVED
     if kind == "list":
-        return expense_list([(item.category, item.amount) for item in expenses], total)
-    return expense_total(total)
+        return expense_list([(item.category, item.amount) for item in rows], total, scope)
+    return expense_total(total, scope)
 
 
 def _lots(user: FarmUser) -> list[Lot]:

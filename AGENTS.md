@@ -9,6 +9,8 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | Save only after `sim` | `herd.tests` and `tests.dynamic.test_live_webhook` |
 | On `não`, ask for a correction | `herd.tests.Phase1AssistantTests.test_no_asks_for_correction_and_does_not_save` |
 | Never invent value, date, or lot | `tests.unit.test_service_rules` and `herd.tests.Phase1AssistantTests.test_missing_lot_is_asked_and_nothing_is_invented` |
+| A spending answer covers exactly what was asked; an unknown filter never shows a total | `tests.golden` with `tests/golden/expense_questions.json` |
+| Do not change expected answers in `tests/golden/` to make a change pass; only add cases | Review by `@jpgentil` through `.github/CODEOWNERS` |
 | Duplicate messages are idempotent | `herd.tests.Phase1AssistantTests.test_duplicate_external_id_does_not_create_two_records` |
 | Secrets only in environment variables | Gitleaks in `./scripts/check.sh` |
 | Lint and format | `ruff check` and `ruff format --check` |
@@ -21,6 +23,7 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | Sensitive paths need review from `@jpgentil` | `.github/CODEOWNERS` plus branch protection `Require review from Code Owners` |
 | Review automation comments every PR and adds `automerge` only when the diff misses CODEOWNERS paths | `docs/automacao-desenvolvimento.md` |
 | Auto-merge only with label `automerge`, never on forks, never on CODEOWNERS paths, and only into `main`; the Gate checks out `main` and never runs pull request code | `.github/workflows/automerge.yml` and `scripts/automerge_gate.py` |
+| A pull request with the `critico` label fails `Critical` and never auto-merges | `.github/workflows/critical-gate.yml` and `scripts/automerge_gate.py` |
 | When `Check` and `Analyze` are green, squash-merge the current head; while they are pending, enable native auto-merge | `scripts/automerge_gate.py` |
 | Do not push to `main` | Repository process; this file does not grant merge rights |
 | Strip comments before finishing | `.cursor/skills/no-comments/SKILL.md` and `.cursor/skills/comment-sicko/SKILL.md` |

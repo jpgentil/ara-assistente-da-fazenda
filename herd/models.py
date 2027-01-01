@@ -26,13 +26,19 @@ class FarmUser(models.Model):
     name = models.CharField("nome", max_length=120)
     phone = models.CharField("telefone", max_length=32)
     role = models.CharField("papel", max_length=16, choices=Role.choices, blank=True)
+    auto_assigned = models.BooleanField("papel automático", default=False)
     is_active = models.BooleanField("ativo", default=True)
 
     class Meta:
         verbose_name = "usuário"
         verbose_name_plural = "usuários"
         constraints = [
-            models.UniqueConstraint(fields=["farm", "phone"], name="unique_phone_per_farm")
+            models.UniqueConstraint(fields=["farm", "phone"], name="unique_phone_per_farm"),
+            models.UniqueConstraint(
+                fields=["farm"],
+                condition=models.Q(role="owner", auto_assigned=True),
+                name="unique_auto_owner_per_farm",
+            ),
         ]
 
     def save(self, *args, **kwargs):
