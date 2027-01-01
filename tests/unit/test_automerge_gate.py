@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 from unittest.mock import patch
 
 from django.test import SimpleTestCase
@@ -12,6 +13,42 @@ from scripts.automerge_gate import (
     pattern_matches,
     required_check_state,
 )
+
+WORKFLOW = Path(".github/workflows/automerge.yml")
+CHECKOUT_ACTION = "actions/checkout@"
+SAFE_CHECKOUT_REFS = {
+    "main",
+    "${{ github.event.repository.default_branch }}",
+}
+FORBIDDEN_CHECKOUT_REFS = (
+    "head.sha",
+    "head.ref",
+    "refs/pull",
+    "github.event.pull_request.head",
+    "github.event.pull_request.base",
+    "github.head_ref",
+    "github.sha",
+    "workflow_run.head_sha",
+    "workflow_run.head_branch",
+)
+
+
+def checkout_steps(text: str) -> list[dict[str, str]]:
+    steps = []
+    current = None
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if stripped.startswith("- "):
+            if current is not None:
+                steps.append(current)
+            current = {}
+        if current is None or ":" not in stripped:
+            continue
+        key, value = stripped.split(":", 1)
+        current[key.strip()] = value.strip().strip("\"'")
+    if current is not None:
+        steps.append(current)
+    return [step for step in steps if CHECKOUT_ACTION in step.get("uses", "")]
 
 
 def completed(name: str, conclusion: str, stamp: str = "2026-12-31T19:00:00Z") -> dict:
@@ -79,6 +116,22 @@ class AutomergeGateTests(SimpleTestCase):
         self.assertEqual(required_check_state(runs), "pending")
 
 
+class AutomergeWorkflowCheckoutTests(SimpleTestCase):
+    def test_every_checkout_pins_main_and_never_uses_pull_request_code(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("\n  pull_request_target:\n", text)
+        self.assertNotIn("\n  pull_request:\n", text)
+        steps = checkout_steps(text)
+        self.assertTrue(steps)
+        for step in steps:
+            ref = step.get("ref", "")
+            self.assertIn(ref, SAFE_CHECKOUT_REFS)
+            self.assertEqual(step.get("persist-credentials"), "false")
+            lowered = ref.lower()
+            for marker in FORBIDDEN_CHECKOUT_REFS:
+                self.assertNotIn(marker, lowered)
+
+
 class AutomergeGateFlowTests(SimpleTestCase):
     def setUp(self):
         self.pr = {
@@ -121,7 +174,7 @@ class AutomergeGateFlowTests(SimpleTestCase):
 
         env = {
             "GITHUB_REPOSITORY": "owner/repo",
-            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_EVENT_NAME": "pull_request_target",
             "GITHUB_EVENT_PATH": self.event_path,
             "GH_TOKEN": "token",
         }
