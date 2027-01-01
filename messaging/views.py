@@ -87,6 +87,9 @@ def whatsapp_webhook(request):
     replies = []
     for message in WhatsAppAdapter.parse_messages(payload):
         reply = handle_inbound(message)
-        WhatsAppAdapter.send_text(message.phone, reply)
+        try:
+            WhatsAppAdapter.send_text(message.phone, reply)
+        except Exception:
+            logger.warning("WhatsApp send status=error message_id=")
         replies.append({"external_id": message.external_id, "reply": reply})
     return JsonResponse({"ok": True, "replies": replies})

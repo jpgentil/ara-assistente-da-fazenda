@@ -26,6 +26,8 @@ DJANGO_DEBUG=0 \
   WEBHOOK_TOKEN="ci-only-webhook-token" \
   WHATSAPP_VERIFY_TOKEN="ci-only-verify-token" \
   WHATSAPP_APP_SECRET="ci-only-app-secret" \
+  WHATSAPP_ACCESS_TOKEN="ci-only-access-token" \
+  WHATSAPP_PHONE_NUMBER_ID="ci-only-phone-number-id" \
   "${PYTHON}" manage.py check --deploy --fail-level WARNING
 "${PYTHON}" manage.py test
 "${PYTHON}" scripts/check_ci_hygiene.py

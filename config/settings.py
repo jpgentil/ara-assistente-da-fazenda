@@ -126,8 +126,9 @@ WHISPER_API_KEY = os.environ.get("WHISPER_API_KEY", "")
 WHISPER_BASE_URL = os.environ.get("WHISPER_BASE_URL", "https://api.openai.com/v1")
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "whisper-1")
 WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN", "").strip()
-WHATSAPP_ACCESS_TOKEN = os.environ.get("WHATSAPP_ACCESS_TOKEN", "")
-WHATSAPP_PHONE_NUMBER_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
+WHATSAPP_ACCESS_TOKEN = os.environ.get("WHATSAPP_ACCESS_TOKEN", "").strip()
+WHATSAPP_PHONE_NUMBER_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+WHATSAPP_GRAPH_VERSION = os.environ.get("WHATSAPP_GRAPH_VERSION", "v27.0").strip() or "v27.0"
 WHATSAPP_APP_SECRET = os.environ.get("WHATSAPP_APP_SECRET", "").strip()
 if not DEBUG:
     missing = [
@@ -136,6 +137,8 @@ if not DEBUG:
             ("WEBHOOK_TOKEN", WEBHOOK_TOKEN),
             ("WHATSAPP_VERIFY_TOKEN", WHATSAPP_VERIFY_TOKEN),
             ("WHATSAPP_APP_SECRET", WHATSAPP_APP_SECRET),
+            ("WHATSAPP_ACCESS_TOKEN", WHATSAPP_ACCESS_TOKEN),
+            ("WHATSAPP_PHONE_NUMBER_ID", WHATSAPP_PHONE_NUMBER_ID),
         )
         if not value
     ]

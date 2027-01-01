@@ -4,11 +4,14 @@ import json
 import os
 import subprocess
 import sys
+from unittest.mock import patch
 
 from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase, override_settings
 
+from herd.models import Farm, FarmUser, Lot, Vaccination
 from messaging.models import InboundMessage
+from tests.unit.test_adapters import ACCESS_TOKEN, PHONE_NUMBER_ID, graph_http_error, graph_success
 
 APP_SECRET = "test-app-secret"
 PHONE = "5595991000001"
@@ -113,7 +116,7 @@ class WebhookTokenIsolationTests(TestCase):
         self.assertEqual(response.status_code, 200)
 
 
-def whatsapp_payload(external_id: str, text: str = "bom dia") -> dict:
+def whatsapp_payload(external_id: str, text: str = "bom dia", phone: str = PHONE) -> dict:
     return {
         "entry": [
             {
@@ -123,7 +126,7 @@ def whatsapp_payload(external_id: str, text: str = "bom dia") -> dict:
                             "messages": [
                                 {
                                     "id": external_id,
-                                    "from": PHONE,
+                                    "from": phone,
                                     "type": "text",
                                     "text": {"body": text},
                                 }
@@ -199,6 +202,8 @@ class WhatsAppProductionSecretTests(SimpleTestCase):
         env.pop("WEBHOOK_TOKEN", None)
         env.pop("WHATSAPP_VERIFY_TOKEN", None)
         env.pop("WHATSAPP_APP_SECRET", None)
+        env.pop("WHATSAPP_ACCESS_TOKEN", None)
+        env.pop("WHATSAPP_PHONE_NUMBER_ID", None)
         env.update(extra_env)
         return subprocess.run(
             [sys.executable, "manage.py", "check"],
@@ -215,6 +220,8 @@ class WhatsAppProductionSecretTests(SimpleTestCase):
         self.assertIn("WEBHOOK_TOKEN", combined)
         self.assertIn("WHATSAPP_VERIFY_TOKEN", combined)
         self.assertIn("WHATSAPP_APP_SECRET", combined)
+        self.assertIn("WHATSAPP_ACCESS_TOKEN", combined)
+        self.assertIn("WHATSAPP_PHONE_NUMBER_ID", combined)
 
     def test_production_startup_succeeds_with_webhook_secrets(self):
         result = self.run_check(
@@ -222,9 +229,24 @@ class WhatsAppProductionSecretTests(SimpleTestCase):
                 "WEBHOOK_TOKEN": "ci-only-webhook-token",
                 "WHATSAPP_VERIFY_TOKEN": "ci-only-verify-token",
                 "WHATSAPP_APP_SECRET": "ci-only-app-secret",
+                "WHATSAPP_ACCESS_TOKEN": "ci-only-access-token",
+                "WHATSAPP_PHONE_NUMBER_ID": "ci-only-phone-number-id",
             }
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_production_startup_fails_without_send_credentials(self):
+        result = self.run_check(
+            {
+                "WEBHOOK_TOKEN": "ci-only-webhook-token",
+                "WHATSAPP_VERIFY_TOKEN": "ci-only-verify-token",
+                "WHATSAPP_APP_SECRET": "ci-only-app-secret",
+            }
+        )
+        self.assertNotEqual(result.returncode, 0)
+        combined = result.stdout + result.stderr
+        self.assertIn("WHATSAPP_ACCESS_TOKEN", combined)
+        self.assertIn("WHATSAPP_PHONE_NUMBER_ID", combined)
 
     def test_production_startup_rejects_equal_webhook_and_verify_tokens(self):
         result = self.run_check(
@@ -232,9 +254,96 @@ class WhatsAppProductionSecretTests(SimpleTestCase):
                 "WEBHOOK_TOKEN": "same-token",
                 "WHATSAPP_VERIFY_TOKEN": "same-token",
                 "WHATSAPP_APP_SECRET": "ci-only-app-secret",
+                "WHATSAPP_ACCESS_TOKEN": "ci-only-access-token",
+                "WHATSAPP_PHONE_NUMBER_ID": "ci-only-phone-number-id",
             }
         )
         self.assertNotEqual(result.returncode, 0)
         combined = result.stdout + result.stderr
         self.assertIn("WHATSAPP_VERIFY_TOKEN", combined)
         self.assertIn("WEBHOOK_TOKEN", combined)
+
+
+@override_settings(
+    WHATSAPP_APP_SECRET=APP_SECRET,
+    WHATSAPP_ACCESS_TOKEN=ACCESS_TOKEN,
+    WHATSAPP_PHONE_NUMBER_ID=PHONE_NUMBER_ID,
+    WHATSAPP_GRAPH_VERSION="v27.0",
+)
+class WhatsAppWebhookSendTests(TestCase):
+    def setUp(self):
+        call_command("seed_demo", verbosity=0)
+
+    def post_text(self, external_id: str, text: str, phone: str = PHONE):
+        raw = json.dumps(whatsapp_payload(external_id, text, phone)).encode("utf-8")
+        return self.client.post(
+            "/webhooks/whatsapp",
+            data=raw,
+            content_type="application/json",
+            HTTP_HOST="localhost",
+            HTTP_X_HUB_SIGNATURE_256=sign_body(raw),
+        )
+
+    def test_reply_is_sent_only_to_the_sender_on_that_farm(self):
+        other = Farm.objects.create(name="Outra Fazenda")
+        FarmUser.objects.create(farm=other, name="Outro", phone="5595991000002")
+        Lot.objects.create(
+            farm=other,
+            name="Lote 1",
+            code=1,
+            head_count=10,
+            entry_date="2026-09-01",
+            entry_avg_weight_kg="300.00",
+        )
+        with patch(
+            "messaging.adapters.whatsapp.urlopen_https",
+            return_value=graph_success(),
+        ) as mocked:
+            response = self.post_text("wamid.farm.b", "bom dia", phone="5595991000002")
+
+        self.assertEqual(response.status_code, 200)
+        mocked.assert_called_once()
+        payload = json.loads(mocked.call_args.args[0].data.decode("utf-8"))
+        self.assertEqual(payload["to"], "5595991000002")
+        self.assertNotEqual(payload["to"], PHONE)
+
+    def test_failed_send_keeps_the_confirmed_record(self):
+        with patch(
+            "messaging.adapters.whatsapp.urlopen_https",
+            return_value=graph_success(),
+        ):
+            first = self.post_text(
+                "wamid.save.1",
+                "Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias",
+            )
+        self.assertEqual(first.status_code, 200)
+
+        with patch(
+            "messaging.adapters.whatsapp.urlopen_https",
+            side_effect=graph_http_error(500),
+        ):
+            second = self.post_text("wamid.save.2", "sim")
+
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(Vaccination.objects.count(), 1)
+        self.assertEqual(
+            InboundMessage.objects.get(external_id="wamid.save.2").reply_text,
+            "Salvei a vacina.",
+        )
+
+    def test_simulator_does_not_call_the_cloud_api(self):
+        with patch("messaging.adapters.whatsapp.urlopen_https") as mocked:
+            response = self.client.post(
+                "/simulator/send",
+                data=json.dumps(
+                    {
+                        "phone": PHONE,
+                        "text": "bom dia",
+                        "external_id": "sim-no-meta",
+                    }
+                ),
+                content_type="application/json",
+                HTTP_HOST="localhost",
+            )
+        self.assertEqual(response.status_code, 200)
+        mocked.assert_not_called()
