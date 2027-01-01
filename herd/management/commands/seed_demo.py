@@ -18,7 +18,7 @@ class Command(BaseCommand):
         if user.farm_id != farm.id:
             user.farm = farm
             user.save(update_fields=["farm"])
-        lot, created = Lot.objects.get_or_create(
+        lot, lot_created = Lot.objects.get_or_create(
             farm=farm,
             code=1,
             defaults={
@@ -31,6 +31,6 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"Farm {farm.name}, phone {user.phone}, lot {lot.name}"
-                + (" (created)" if created else "")
+                + (" (created)" if lot_created else "")
             )
         )
