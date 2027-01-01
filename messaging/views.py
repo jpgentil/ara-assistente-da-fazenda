@@ -69,7 +69,7 @@ def whatsapp_webhook(request):
         mode = request.GET.get("hub.mode")
         token = request.GET.get("hub.verify_token") or ""
         challenge = request.GET.get("hub.challenge", "")
-        expected = settings.WEBHOOK_TOKEN
+        expected = settings.WHATSAPP_VERIFY_TOKEN
         if mode == "subscribe" and _tokens_match(token, expected):
             return HttpResponse(challenge, content_type="text/plain")
         return HttpResponse("forbidden", status=403)

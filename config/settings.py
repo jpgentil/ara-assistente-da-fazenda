@@ -125,6 +125,7 @@ OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
 WHISPER_API_KEY = os.environ.get("WHISPER_API_KEY", "")
 WHISPER_BASE_URL = os.environ.get("WHISPER_BASE_URL", "https://api.openai.com/v1")
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "whisper-1")
+WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN", "").strip()
 WHATSAPP_ACCESS_TOKEN = os.environ.get("WHATSAPP_ACCESS_TOKEN", "")
 WHATSAPP_PHONE_NUMBER_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
 WHATSAPP_APP_SECRET = os.environ.get("WHATSAPP_APP_SECRET", "").strip()
@@ -133,6 +134,7 @@ if not DEBUG:
         name
         for name, value in (
             ("WEBHOOK_TOKEN", WEBHOOK_TOKEN),
+            ("WHATSAPP_VERIFY_TOKEN", WHATSAPP_VERIFY_TOKEN),
             ("WHATSAPP_APP_SECRET", WHATSAPP_APP_SECRET),
         )
         if not value
@@ -142,4 +144,9 @@ if not DEBUG:
             "Missing required settings when DJANGO_DEBUG is off: "
             + ", ".join(missing)
             + ". Fix: set them in the environment."
+        )
+    if WHATSAPP_VERIFY_TOKEN == WEBHOOK_TOKEN:
+        raise ImproperlyConfigured(
+            "WHATSAPP_VERIFY_TOKEN must differ from WEBHOOK_TOKEN when DJANGO_DEBUG is off. "
+            "Fix: set two different values in the environment."
         )

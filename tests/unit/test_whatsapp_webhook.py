@@ -14,7 +14,7 @@ APP_SECRET = "test-app-secret"
 PHONE = "5595991000001"
 
 
-@override_settings(WEBHOOK_TOKEN="verify-me")
+@override_settings(WHATSAPP_VERIFY_TOKEN="verify-me", WEBHOOK_TOKEN="internal-token")
 class WhatsAppWebhookVerificationTests(SimpleTestCase):
     def get_webhook(self, **params):
         return self.client.get("/webhooks/whatsapp", params, HTTP_HOST="localhost")
@@ -71,25 +71,46 @@ class WhatsAppWebhookVerificationTests(SimpleTestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.content.decode("utf-8"), "forbidden")
 
-    @override_settings(WEBHOOK_TOKEN="verify-me")
-    def test_get_compares_the_required_webhook_token(self):
-        accepted = self.get_webhook(
+    def test_internal_webhook_token_does_not_verify_the_meta_get(self):
+        response = self.get_webhook(
             **{
                 "hub.mode": "subscribe",
-                "hub.verify_token": "verify-me",
+                "hub.verify_token": "internal-token",
                 "hub.challenge": "1158201444",
             }
         )
-        rejected = self.get_webhook(
-            **{
-                "hub.mode": "subscribe",
-                "hub.verify_token": "wrong-token",
-                "hub.challenge": "1158201444",
-            }
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.content.decode("utf-8"), "forbidden")
+
+
+@override_settings(WHATSAPP_VERIFY_TOKEN="verify-me", WEBHOOK_TOKEN="internal-token")
+class WebhookTokenIsolationTests(TestCase):
+    def setUp(self):
+        call_command("seed_demo", verbosity=0)
+
+    def post_internal(self, token: str):
+        return self.client.post(
+            "/webhooks/messages",
+            data=json.dumps(
+                {
+                    "external_id": "token-isolation-1",
+                    "from_phone": PHONE,
+                    "text": "bom dia",
+                }
+            ),
+            content_type="application/json",
+            HTTP_HOST="localhost",
+            HTTP_X_WEBHOOK_TOKEN=token,
         )
-        self.assertEqual(accepted.status_code, 200)
-        self.assertEqual(accepted.content.decode("utf-8"), "1158201444")
-        self.assertEqual(rejected.status_code, 403)
+
+    def test_verify_token_does_not_authorize_internal_webhook(self):
+        response = self.post_internal("verify-me")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(InboundMessage.objects.count(), 0)
+
+    def test_webhook_token_authorizes_internal_webhook(self):
+        response = self.post_internal("internal-token")
+        self.assertEqual(response.status_code, 200)
 
 
 def whatsapp_payload(external_id: str, text: str = "bom dia") -> dict:
@@ -176,6 +197,7 @@ class WhatsAppProductionSecretTests(SimpleTestCase):
         env["DJANGO_SECRET_KEY"] = "ci-deploy-check-secret-key-with-enough-length-0123456789"
         env["DJANGO_ALLOWED_HOSTS"] = "example.com"
         env.pop("WEBHOOK_TOKEN", None)
+        env.pop("WHATSAPP_VERIFY_TOKEN", None)
         env.pop("WHATSAPP_APP_SECRET", None)
         env.update(extra_env)
         return subprocess.run(
@@ -191,13 +213,28 @@ class WhatsAppProductionSecretTests(SimpleTestCase):
         self.assertNotEqual(result.returncode, 0)
         combined = result.stdout + result.stderr
         self.assertIn("WEBHOOK_TOKEN", combined)
+        self.assertIn("WHATSAPP_VERIFY_TOKEN", combined)
         self.assertIn("WHATSAPP_APP_SECRET", combined)
 
     def test_production_startup_succeeds_with_webhook_secrets(self):
         result = self.run_check(
             {
                 "WEBHOOK_TOKEN": "ci-only-webhook-token",
+                "WHATSAPP_VERIFY_TOKEN": "ci-only-verify-token",
                 "WHATSAPP_APP_SECRET": "ci-only-app-secret",
             }
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_production_startup_rejects_equal_webhook_and_verify_tokens(self):
+        result = self.run_check(
+            {
+                "WEBHOOK_TOKEN": "same-token",
+                "WHATSAPP_VERIFY_TOKEN": "same-token",
+                "WHATSAPP_APP_SECRET": "ci-only-app-secret",
+            }
+        )
+        self.assertNotEqual(result.returncode, 0)
+        combined = result.stdout + result.stderr
+        self.assertIn("WHATSAPP_VERIFY_TOKEN", combined)
+        self.assertIn("WEBHOOK_TOKEN", combined)
