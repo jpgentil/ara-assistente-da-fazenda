@@ -6,17 +6,21 @@ from django.db import IntegrityError, transaction
 from assistant import clock
 from assistant.replies import (
     ask_correction,
+    ask_farm,
     ask_yes_or_no,
     audio_failed,
     confirmation,
     empty_message,
     extraction_failed,
+    farm_choice_failed,
+    farm_selected,
     is_no,
     is_yes,
     lot_missing_on_farm,
     not_understood,
     parse_decimal_answer,
     parse_int_answer,
+    permission_denied,
     prompt_for,
     saved,
     unknown_phone,
@@ -24,7 +28,8 @@ from assistant.replies import (
 from extraction.dates import parse_day_only, parse_relative_date
 from extraction.factory import get_extractor
 from extraction.schema import ExtractionError
-from herd.models import Expense, FarmUser, Lot, Vaccination, Weighing
+from herd.models import Expense, FarmPhoneSession, FarmUser, Lot, Vaccination, Weighing
+from herd.permissions import can_record
 from herd.phones import normalize_phone
 from messaging.models import Conversation, InboundMessage
 from messaging.types import InternalMessage
@@ -73,16 +78,87 @@ def handle_inbound(message: InternalMessage, today: date | None = None) -> str:
     return reply
 
 
-def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> str:
-    user = (
-        FarmUser.objects.select_related("farm").filter(phone=inbound.phone, is_active=True).first()
+def _memberships(phone: str) -> list[FarmUser]:
+    return list(
+        FarmUser.objects.select_related("farm")
+        .filter(phone=phone, is_active=True)
+        .order_by("farm__name", "farm_id", "id")
     )
-    if user is None:
+
+
+def _wants_farm_switch(text: str) -> bool:
+    lowered = (text or "").strip().lower()
+    return lowered in {"trocar fazenda", "mudar fazenda", "outra fazenda"}
+
+
+def _match_farm_choice(text: str, memberships: list[FarmUser]) -> FarmUser | None:
+    raw = (text or "").strip()
+    if raw.isdigit():
+        index = int(raw)
+        if 1 <= index <= len(memberships):
+            return memberships[index - 1]
+        return None
+    lowered = raw.lower()
+    matches = [item for item in memberships if item.farm.name.lower() == lowered]
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def _resolve_user(inbound: InboundMessage, text: str) -> tuple[FarmUser | None, str | None]:
+    memberships = _memberships(inbound.phone)
+    if not memberships:
+        inbound.status = InboundMessage.Status.IGNORED
+        return None, unknown_phone()
+
+    if len(memberships) == 1:
+        return memberships[0], None
+
+    session, _ = FarmPhoneSession.objects.get_or_create(phone=inbound.phone)
+    farms = [item.farm for item in memberships]
+    if session.choosing_farm or _wants_farm_switch(text) or session.farm_user_id is None:
+        if session.choosing_farm and not _wants_farm_switch(text):
+            chosen = _match_farm_choice(text, memberships)
+            if chosen is None:
+                inbound.status = InboundMessage.Status.NEEDS_INFO
+                return None, farm_choice_failed(farms)
+            session.farm_user = chosen
+            session.choosing_farm = False
+            session.save(update_fields=["farm_user", "choosing_farm"])
+            inbound.farm = chosen.farm
+            inbound.farm_user = chosen
+            inbound.status = InboundMessage.Status.NEEDS_INFO
+            return None, farm_selected(chosen.farm.name)
+        session.choosing_farm = True
+        session.farm_user = None
+        session.save(update_fields=["farm_user", "choosing_farm"])
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        return None, ask_farm(farms)
+
+    current = next((item for item in memberships if item.id == session.farm_user_id), None)
+    if current is None:
+        session.choosing_farm = True
+        session.farm_user = None
+        session.save(update_fields=["farm_user", "choosing_farm"])
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        return None, ask_farm(farms)
+    return current, None
+
+
+def _deny_unless_allowed(user: FarmUser, intent: str, conversation, inbound) -> str | None:
+    if can_record(user.role, intent or ""):
+        return None
+    if conversation is not None:
+        _reset(conversation)
+    inbound.status = InboundMessage.Status.REJECTED
+    return permission_denied()
+
+
+def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> str:
+    memberships = _memberships(inbound.phone)
+    if not memberships:
         inbound.status = InboundMessage.Status.IGNORED
         return unknown_phone()
-
-    inbound.farm = user.farm
-    inbound.farm_user = user
 
     text = (message.text or "").strip()
     if not text and message.audio:
@@ -91,7 +167,20 @@ def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> 
             inbound.transcription = text
         except TranscriptionError:
             inbound.status = InboundMessage.Status.FAILED
+            if len(memberships) == 1:
+                inbound.farm = memberships[0].farm
+                inbound.farm_user = memberships[0]
             return audio_failed()
+
+    user, reply = _resolve_user(inbound, text)
+    if reply:
+        return reply
+    if user is None:
+        inbound.status = InboundMessage.Status.IGNORED
+        return unknown_phone()
+
+    inbound.farm = user.farm
+    inbound.farm_user = user
 
     if not text:
         inbound.status = InboundMessage.Status.NEEDS_INFO
@@ -146,6 +235,10 @@ def _handle_new(conversation, user, inbound, text, today) -> str:
         inbound.status = InboundMessage.Status.NEEDS_INFO
         return not_understood()
 
+    denied = _deny_unless_allowed(user, extraction.intent, conversation, inbound)
+    if denied:
+        return denied
+
     draft = {
         "intent": extraction.intent,
         "fields": dict(extraction.fields),
@@ -184,12 +277,19 @@ def _handle_correction(conversation, user, inbound, text, today) -> str:
         conversation.save()
         return not_understood()
 
+    denied = _deny_unless_allowed(user, draft.get("intent"), conversation, inbound)
+    if denied:
+        return denied
+
     conversation.source_message = inbound
     return _continue_draft(conversation, user, inbound, draft)
 
 
 def _handle_collecting(conversation, user, inbound, text, today) -> str:
     draft = conversation.draft or {}
+    denied = _deny_unless_allowed(user, draft.get("intent"), conversation, inbound)
+    if denied:
+        return denied
     field = conversation.pending_field
     fields = dict(draft.get("fields") or {})
 
@@ -223,6 +323,10 @@ def _handle_collecting(conversation, user, inbound, text, today) -> str:
 
 
 def _handle_confirmation(conversation, user, inbound, text) -> str:
+    intent = (conversation.draft or {}).get("intent")
+    denied = _deny_unless_allowed(user, intent, conversation, inbound)
+    if denied:
+        return denied
     if is_yes(text):
         return _save_draft(conversation, user, inbound)
     if is_no(text):
@@ -242,6 +346,9 @@ def _handle_confirmation(conversation, user, inbound, text) -> str:
 def _continue_draft(conversation, user, inbound, draft) -> str:
     fields = dict(draft.get("fields") or {})
     intent = draft.get("intent")
+    denied = _deny_unless_allowed(user, intent, conversation, inbound)
+    if denied:
+        return denied
 
     lot = _lot_by_code(user, fields.get("lot_code"))
     if fields.get("lot_code") and lot is None:
@@ -343,6 +450,9 @@ def _parse_field(field: str, text: str, today: date):
 def _save_draft(conversation, user, inbound) -> str:
     draft = conversation.draft or {}
     intent = draft.get("intent")
+    denied = _deny_unless_allowed(user, intent, conversation, inbound)
+    if denied:
+        return denied
     fields = draft.get("fields") or {}
     missing = _missing_fields(intent, fields, draft.get("uncertain") or [])
     lot = _lot_by_code(user, fields.get("lot_code"))

@@ -16,6 +16,7 @@ O código está em inglês. As mensagens ao fazendeiro estão em português simp
 - Pergunta o que faltar e não inventa valor, data ou lote
 - Ignora a mesma mensagem se ela chegar de novo
 - Separa os dados por fazenda
+- Usa o papel da pessoa na fazenda: dono, gerente ou funcionário
 - Mostra e corrige os registros no Django admin
 
 As fases de aviso diário, resumo semanal e painel web ainda não entram aqui.

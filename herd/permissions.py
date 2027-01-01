@@ -1,0 +1,64 @@
+RECORD_WEIGHING = "record_weighing"
+RECORD_VACCINATION = "record_vaccination"
+RECORD_HANDLING = "record_handling"
+RECORD_EXPENSE = "record_expense"
+VIEW_WEIGHING = "view_weighing"
+VIEW_VACCINATION = "view_vaccination"
+VIEW_HANDLING = "view_handling"
+VIEW_EXPENSE = "view_expense"
+VIEW_AMOUNTS = "view_amounts"
+
+HERD_RECORD_ACTIONS = frozenset({RECORD_WEIGHING, RECORD_VACCINATION, RECORD_HANDLING})
+HERD_VIEW_ACTIONS = frozenset({VIEW_WEIGHING, VIEW_VACCINATION, VIEW_HANDLING})
+MONEY_ACTIONS = frozenset({RECORD_EXPENSE, VIEW_EXPENSE, VIEW_AMOUNTS})
+ALL_ACTIONS = HERD_RECORD_ACTIONS | HERD_VIEW_ACTIONS | MONEY_ACTIONS
+
+ROLE_ACTIONS = {
+    "owner": ALL_ACTIONS,
+    "manager": ALL_ACTIONS,
+    "worker": HERD_RECORD_ACTIONS | HERD_VIEW_ACTIONS,
+}
+
+INTENT_RECORD_ACTION = {
+    "weighing": RECORD_WEIGHING,
+    "vaccination": RECORD_VACCINATION,
+    "handling": RECORD_HANDLING,
+    "expense": RECORD_EXPENSE,
+}
+
+INTENT_VIEW_ACTION = {
+    "weighing": VIEW_WEIGHING,
+    "vaccination": VIEW_VACCINATION,
+    "handling": VIEW_HANDLING,
+    "expense": VIEW_EXPENSE,
+}
+
+
+def allowed(role: str, action: str) -> bool:
+    return action in ROLE_ACTIONS.get(role, frozenset())
+
+
+def record_action_for(intent: str) -> str | None:
+    return INTENT_RECORD_ACTION.get(intent)
+
+
+def view_action_for(intent: str) -> str | None:
+    return INTENT_VIEW_ACTION.get(intent)
+
+
+def can_record(role: str, intent: str) -> bool:
+    action = record_action_for(intent)
+    if action is None:
+        return True
+    if not allowed(role, action):
+        return False
+    return can_view(role, intent)
+
+
+def can_view(role: str, intent: str) -> bool:
+    action = view_action_for(intent)
+    if action is None:
+        return True
+    if not allowed(role, action):
+        return False
+    return intent != "expense" or allowed(role, VIEW_AMOUNTS)

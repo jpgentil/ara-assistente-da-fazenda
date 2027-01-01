@@ -10,8 +10,8 @@ class FarmAdmin(admin.ModelAdmin):
 
 @admin.register(FarmUser)
 class FarmUserAdmin(admin.ModelAdmin):
-    list_display = ["name", "phone", "farm", "is_active"]
-    list_filter = ["farm", "is_active"]
+    list_display = ["name", "phone", "farm", "role", "is_active"]
+    list_filter = ["farm", "role", "is_active"]
     search_fields = ["name", "phone"]
 
 

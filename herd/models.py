@@ -14,19 +14,48 @@ class Farm(models.Model):
 
 
 class FarmUser(models.Model):
+    class Role(models.TextChoices):
+        OWNER = "owner", "dono"
+        MANAGER = "manager", "gerente"
+        WORKER = "worker", "funcionário"
+
     farm = models.ForeignKey(
         Farm, on_delete=models.CASCADE, related_name="users", verbose_name="fazenda"
     )
     name = models.CharField("nome", max_length=120)
-    phone = models.CharField("telefone", max_length=32, unique=True)
+    phone = models.CharField("telefone", max_length=32)
+    role = models.CharField("papel", max_length=16, choices=Role.choices, default=Role.OWNER)
     is_active = models.BooleanField("ativo", default=True)
 
     class Meta:
         verbose_name = "usuário"
         verbose_name_plural = "usuários"
+        constraints = [
+            models.UniqueConstraint(fields=["farm", "phone"], name="unique_phone_per_farm")
+        ]
 
     def __str__(self):
         return f"{self.name} ({self.phone})"
+
+
+class FarmPhoneSession(models.Model):
+    phone = models.CharField("telefone", max_length=32, unique=True)
+    farm_user = models.ForeignKey(
+        FarmUser,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="phone_sessions",
+        verbose_name="usuário",
+    )
+    choosing_farm = models.BooleanField("escolhendo fazenda", default=False)
+
+    class Meta:
+        verbose_name = "sessão do telefone"
+        verbose_name_plural = "sessões do telefone"
+
+    def __str__(self):
+        return self.phone
 
 
 class Lot(models.Model):
