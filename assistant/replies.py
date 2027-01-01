@@ -56,15 +56,21 @@ def expense_list(rows, total) -> str:
         return "Não há despesas nesta fazenda."
     header = "Despesas desta fazenda:"
     footer = f"Total: {format_money(total)}."
-    lines = [header]
-    for category, amount in rows:
-        candidate = "\n".join([*lines, f"{category}, {format_money(amount)}", footer])
+    shown = []
+    for index, (category, amount) in enumerate(rows):
+        line = f"{category}, {format_money(amount)}"
+        leftover = len(rows) - index - 1
+        extra = [f"Ficaram de fora {leftover} despesas."] if leftover else []
+        candidate = "\n".join([header, *shown, line, *extra, footer])
         if len(candidate) > 4096:
             break
-        lines.append(f"{category}, {format_money(amount)}")
-    lines.append(footer)
-    text = "\n".join(lines)
-    return text[:4096]
+        shown.append(line)
+    leftover = len(rows) - len(shown)
+    parts = [header, *shown]
+    if leftover:
+        parts.append(f"Ficaram de fora {leftover} despesas.")
+    parts.append(footer)
+    return "\n".join(parts)[:4096]
 
 
 def ask_farm(farms) -> str:

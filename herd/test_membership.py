@@ -53,22 +53,45 @@ class FarmMembershipRoleTests(TestCase):
         self.assertEqual(user.role, FarmUser.Role.OWNER)
         self.assertEqual(Lot.objects.filter(farm=user.farm, code=1).count(), 1)
 
-    def test_database_rejects_a_second_owner_on_the_same_farm(self):
-        farm = Farm.objects.create(name="Fazenda Unica")
+    def test_existing_manual_owners_can_share_a_farm(self):
+        farm = Farm.objects.create(name="Fazenda Dois Donos")
         FarmUser.objects.create(
             farm=farm,
             name="Dono",
             phone="5595991000501",
             role=FarmUser.Role.OWNER,
         )
+        FarmUser.objects.create(
+            farm=farm,
+            name="Outro Dono",
+            phone="5595991000502",
+            role=FarmUser.Role.OWNER,
+        )
+        self.assertEqual(FarmUser.objects.filter(farm=farm, role=FarmUser.Role.OWNER).count(), 2)
+
+    def test_database_rejects_a_second_automatic_owner_on_the_same_farm(self):
+        farm = Farm.objects.create(name="Fazenda Auto")
+        first = FarmUser.objects.create(
+            farm=farm,
+            name="Primeiro",
+            phone="5595991000501",
+        )
+        self.assertEqual(first.role, FarmUser.Role.OWNER)
+        self.assertTrue(first.auto_assigned)
         with self.assertRaises(IntegrityError), transaction.atomic():
             FarmUser.objects.create(
                 farm=farm,
-                name="Outro Dono",
+                name="Segundo Auto",
                 phone="5595991000502",
                 role=FarmUser.Role.OWNER,
+                auto_assigned=True,
             )
-        self.assertEqual(FarmUser.objects.filter(farm=farm, role=FarmUser.Role.OWNER).count(), 1)
+        self.assertEqual(
+            FarmUser.objects.filter(
+                farm=farm, role=FarmUser.Role.OWNER, auto_assigned=True
+            ).count(),
+            1,
+        )
 
 
 class FarmMembershipRaceTests(TransactionTestCase):

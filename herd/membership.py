@@ -15,6 +15,7 @@ def assign_role_for_new_membership(user: FarmUser) -> None:
     if user.role:
         return
     user.role = role_for_new_membership(user.farm)
+    user.auto_assigned = True
 
 
 def save_new_membership(user: FarmUser, *args, **kwargs) -> None:
@@ -32,6 +33,7 @@ def save_new_membership(user: FarmUser, *args, **kwargs) -> None:
                     if not auto_role or user.role != FarmUser.Role.OWNER:
                         raise
                     user.role = FarmUser.Role.WORKER
+                    user.auto_assigned = True
                     super(FarmUser, user).save(*args, **kwargs)
             return
         except OperationalError as exc:

@@ -86,3 +86,5 @@ class ReplyHelperTests(SimpleTestCase):
         self.assertLessEqual(len(text), 4096)
         self.assertIn("Total:", text)
         self.assertIn("item-0", text)
+        self.assertNotIn("item-399", text)
+        self.assertRegex(text, r"Ficaram de fora \d+ despesas\.")
