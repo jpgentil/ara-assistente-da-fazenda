@@ -206,6 +206,24 @@ class Phase1AssistantTests(TestCase):
         self.assertIn("De qual lote", reply)
         self.assertEqual(Expense.objects.count(), 0)
 
+    def test_correction_denying_current_lot_asks_lot_or_general(self):
+        send("Comprei ração para o lote 1 hoje, 800 reais, já paguei", "cd-1")
+        send("não", "cd-2")
+        reply = send("não é do lote 1", "cd-3")
+        self.assertEqual(reply, "De qual lote é, ou é despesa geral da fazenda?")
+        self.assertNotIn("despesa do Lote 1", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+
+        reply = send("despesa geral da fazenda", "cd-4")
+        self.assertIn("despesa geral da fazenda", reply)
+        self.assertNotIn("Lote 1", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+
+        send("sim", "cd-5")
+        expense = Expense.objects.get()
+        self.assertIsNone(expense.lot)
+        self.assertEqual(expense.amount, Decimal("800"))
+
     def test_correction_with_lot_from_another_farm_asks_again(self):
         other = Farm.objects.create(name="Outra Fazenda")
         Lot.objects.create(

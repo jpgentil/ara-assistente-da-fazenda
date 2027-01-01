@@ -73,6 +73,56 @@ class OpenAIExtractorTests(SimpleTestCase):
         self.assertEqual(result.fields["avg_weight_kg"], "412")
         self.assertNotIn("heads_weighed", result.fields)
 
+    @override_settings(
+        OPENAI_API_KEY="test-key",
+        OPENAI_BASE_URL="https://example.test/v1",
+        OPENAI_MODEL="test-model",
+    )
+    def test_prompt_uses_affirmed_lot_and_omits_lot_when_none_is_affirmed(self):
+        captured = {}
+        body = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "intent": "expense",
+                                "confidence": "high",
+                                "fields": {"lot_code": 2},
+                            }
+                        )
+                    }
+                }
+            ]
+        }
+
+        class FakeResponse:
+            def read(self):
+                return json.dumps(body).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(request, timeout=45):
+            captured["payload"] = json.loads(request.data.decode("utf-8"))
+            return FakeResponse()
+
+        with patch("extraction.openai_provider.urlopen_https", side_effect=fake_urlopen):
+            OpenAIExtractor().extract(
+                "não é do lote 1, é do lote 2",
+                date(2026, 12, 30),
+                [{"code": 1, "name": "Lote 1"}, {"code": 2, "name": "Lote 2"}],
+            )
+        prompt = captured["payload"]["messages"][0]["content"]
+        self.assertIn("não é do lote 1, é do lote 2", prompt)
+        self.assertIn("lote afirmado", prompt)
+        self.assertIn("nunca o lote negado", prompt)
+        self.assertIn("sem lote afirmado", prompt)
+        self.assertIn("omita lot_code", prompt)
+
 
 class WhisperTranscriberTests(SimpleTestCase):
     @override_settings(WHISPER_API_KEY="")

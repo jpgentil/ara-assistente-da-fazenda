@@ -21,6 +21,18 @@ CATEGORY_WORDS = (
 )
 
 
+def _affirmed_lot_code(lowered: str):
+    affirmed = []
+    for match in re.finditer(r"\blote\s*(\d+)\b", lowered):
+        prefix = lowered[: match.start()]
+        if re.search(r"n(?:ão|ao)\s+(?:é|e)\s+d[oa]\s+$", prefix):
+            continue
+        affirmed.append(int(match.group(1)))
+    if not affirmed:
+        return None
+    return affirmed[-1]
+
+
 def _br_number(raw: str) -> str | None:
     text = raw.strip()
     if re.fullmatch(r"\d{1,3}(?:\.\d{3})+,\d{1,2}", text):
@@ -60,9 +72,9 @@ class FakeExtractor(Extractor):
         ):
             intent = "expense"
 
-        lot_matches = re.findall(r"\blote\s*(\d+)\b", lowered)
-        if lot_matches:
-            fields["lot_code"] = int(lot_matches[-1])
+        lot_code = _affirmed_lot_code(lowered)
+        if lot_code:
+            fields["lot_code"] = lot_code
 
         event_date = parse_relative_date(text, today)
         due_match = re.search(r"\bvence(?:\s+no)?(?:\s+dia)?\s+(\d{1,2})\b", lowered)

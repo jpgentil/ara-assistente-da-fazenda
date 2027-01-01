@@ -86,6 +86,7 @@ def lot_missing_on_farm() -> str:
 
 PROMPTS = {
     "lot_code": "De qual lote?",
+    "lot_or_general": "De qual lote é, ou é despesa geral da fazenda?",
     "lot_confirm": "Foi no {lot_name}?",
     "weighed_on": "Qual foi a data da pesagem?",
     "avg_weight_kg": "Qual foi o peso médio?",

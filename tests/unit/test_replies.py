@@ -57,6 +57,10 @@ class ReplyHelperTests(SimpleTestCase):
 
     def test_lot_prompt_uses_the_farm_lot_name(self):
         self.assertEqual(prompt_for("lot_confirm", "Lote 1"), "Foi no Lote 1?")
+        self.assertEqual(
+            prompt_for("lot_or_general"),
+            "De qual lote é, ou é despesa geral da fazenda?",
+        )
         self.assertEqual(prompt_for("heads_weighed"), "Quantas cabeças você pesou?")
 
     def test_expense_confirmation_names_lot_or_general_farm(self):

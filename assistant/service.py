@@ -179,6 +179,18 @@ def _handle_correction(conversation, user, inbound, text, today) -> str:
         if extraction.intent != "unknown":
             draft["intent"] = extraction.intent
 
+    if draft.get("intent") == "expense" and _denies_lot_without_affirming(text):
+        fields = dict(draft.get("fields") or {})
+        fields.pop("lot_code", None)
+        draft["fields"] = fields
+        conversation.draft = draft
+        conversation.state = Conversation.State.COLLECTING
+        conversation.pending_field = "lot_or_general"
+        conversation.source_message = conversation.source_message or inbound
+        conversation.save()
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        return prompt_for("lot_or_general")
+
     if (
         draft.get("intent") == "expense"
         and _clears_expense_lot(text)
@@ -203,7 +215,16 @@ def _handle_collecting(conversation, user, inbound, text, today) -> str:
     field = conversation.pending_field
     fields = dict(draft.get("fields") or {})
 
-    if field == "lot_confirm":
+    if field == "lot_or_general":
+        if _clears_expense_lot(text) or "geral" in text.lower():
+            fields.pop("lot_code", None)
+        else:
+            code = _parse_lot_answer(text)
+            if code is None:
+                inbound.status = InboundMessage.Status.NEEDS_INFO
+                return prompt_for("lot_or_general")
+            fields["lot_code"] = code
+    elif field == "lot_confirm":
         lots = _lots(user)
         if is_yes(text) and len(lots) == 1:
             fields["lot_code"] = lots[0].code
@@ -314,6 +335,19 @@ def _missing_fields(intent: str, fields: dict, uncertain: list) -> list[str]:
         if name in uncertain or fields.get(name) in (None, ""):
             missing.append(name)
     return missing
+
+
+def _denies_lot_without_affirming(text: str) -> bool:
+    lowered = (text or "").lower()
+    if not re.search(r"n(?:ão|ao)\s+(?:é|e)\s+d[oa]\s+lote\s*\d+", lowered):
+        return False
+    affirmed = []
+    for match in re.finditer(r"\blote\s*(\d+)\b", lowered):
+        prefix = lowered[: match.start()]
+        if re.search(r"n(?:ão|ao)\s+(?:é|e)\s+d[oa]\s+$", prefix):
+            continue
+        affirmed.append(int(match.group(1)))
+    return not affirmed
 
 
 def _cites_lot(text: str, extraction) -> bool:

@@ -41,9 +41,13 @@ class FakeExtractorTests(SimpleTestCase):
         self.assertEqual(result.fields["amount"], "800")
         self.assertTrue(result.fields["paid"])
 
-    def test_correction_uses_the_last_cited_lot(self):
+    def test_correction_uses_the_affirmed_lot_not_the_denied_one(self):
         result = self.extract("não é do lote 1, é do lote 2")
         self.assertEqual(result.fields["lot_code"], 2)
+
+    def test_denied_lot_without_affirmed_lot_is_omitted(self):
+        result = self.extract("não é do lote 1")
+        self.assertNotIn("lot_code", result.fields)
 
     def test_vaccine_example_resolves_relative_dates(self):
         result = self.extract("Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias")
