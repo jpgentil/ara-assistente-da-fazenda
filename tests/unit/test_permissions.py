@@ -1,6 +1,10 @@
 from django.test import SimpleTestCase
 
+import herd.permissions as permissions
 from herd.permissions import (
+    ALL_ACTIONS,
+    INTENT_RECORD_ACTION,
+    INTENT_VIEW_ACTION,
     RECORD_EXPENSE,
     RECORD_HANDLING,
     RECORD_VACCINATION,
@@ -15,6 +19,14 @@ from herd.permissions import (
     can_record,
     can_view,
 )
+
+
+def declared_actions():
+    return {
+        value
+        for name, value in vars(permissions).items()
+        if name.startswith(("RECORD_", "VIEW_")) and isinstance(value, str)
+    }
 
 
 class PermissionMatrixTests(SimpleTestCase):
@@ -69,6 +81,7 @@ class PermissionMatrixTests(SimpleTestCase):
         self.assertFalse(allowed("guest", RECORD_WEIGHING))
         self.assertFalse(allowed("owner", "delete_farm"))
         self.assertFalse(allowed("", RECORD_EXPENSE))
+        self.assertFalse(allowed("owner", ""))
 
     def test_record_and_view_follow_the_same_matrix(self):
         self.assertTrue(can_record("owner", "expense"))
@@ -81,3 +94,23 @@ class PermissionMatrixTests(SimpleTestCase):
         self.assertFalse(can_view("worker", "expense"))
         self.assertTrue(can_view("worker", "weighing"))
         self.assertFalse(can_record("guest", "weighing"))
+
+    def test_unknown_intent_role_or_blank_membership_is_denied(self):
+        for role in ("owner", "manager", "worker", "guest", ""):
+            self.assertFalse(can_record(role, "sale"), role)
+            self.assertFalse(can_view(role, "sale"), role)
+            self.assertFalse(can_record(role, "unknown"), role)
+            self.assertFalse(can_view(role, ""), role)
+            self.assertFalse(can_record(role, ""), role)
+        self.assertFalse(can_record("", "weighing"))
+        self.assertFalse(can_view("guest", "expense"))
+
+    def test_every_declared_action_is_listed_in_the_matrix(self):
+        declared = declared_actions()
+        self.assertEqual(declared, set(ALL_ACTIONS))
+        mapped = set(INTENT_RECORD_ACTION.values()) | set(INTENT_VIEW_ACTION.values())
+        self.assertTrue(mapped <= set(ALL_ACTIONS))
+        for action in declared:
+            holders = [role for role, actions in ROLE_ACTIONS.items() if action in actions]
+            self.assertTrue(holders, action)
+            self.assertIn("owner", holders, action)

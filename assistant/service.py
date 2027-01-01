@@ -146,7 +146,8 @@ def _resolve_user(inbound: InboundMessage, text: str) -> tuple[FarmUser | None, 
 
 
 def _deny_unless_allowed(user: FarmUser, intent: str, conversation, inbound) -> str | None:
-    if can_record(user.role, intent or ""):
+    role = "" if user is None else user.role
+    if can_record(role, intent or ""):
         return None
     if conversation is not None:
         _reset(conversation)

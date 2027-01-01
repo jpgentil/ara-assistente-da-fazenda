@@ -193,6 +193,10 @@ class FarmRoleAssistantTests(TestCase):
         self.assertNotIn("Lote 1", reply)
         self.assertEqual(Expense.objects.count(), 0)
         self.assertFalse(FarmUser.objects.filter(phone=UNLINKED_PHONE).exists())
+        reply = send("sim", "unlink-2", phone=UNLINKED_PHONE)
+        self.assertIn("Não encontrei este telefone", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+        self.assertEqual(Weighing.objects.count(), 0)
 
     def test_inactive_membership_is_treated_as_unlinked(self):
         self.worker.is_active = False

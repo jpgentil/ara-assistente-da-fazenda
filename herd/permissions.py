@@ -49,7 +49,7 @@ def view_action_for(intent: str) -> str | None:
 def can_record(role: str, intent: str) -> bool:
     action = record_action_for(intent)
     if action is None:
-        return True
+        return False
     if not allowed(role, action):
         return False
     return can_view(role, intent)
@@ -58,7 +58,7 @@ def can_record(role: str, intent: str) -> bool:
 def can_view(role: str, intent: str) -> bool:
     action = view_action_for(intent)
     if action is None:
-        return True
+        return False
     if not allowed(role, action):
         return False
     return intent != "expense" or allowed(role, VIEW_AMOUNTS)
