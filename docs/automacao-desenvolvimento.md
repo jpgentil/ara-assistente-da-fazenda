@@ -1,7 +1,7 @@
 # Automação de desenvolvimento
 
 Use este texto numa automação do Grok Build ligada ao repositório no GitHub.
-O CI já roda os testes. A automação revisa o pull request, comenta e, só em PR de baixo risco, adiciona o label `automerge`. Ela não faz o merge. O workflow Automerge mescla com squash quando `Check` e `Analyze` já passaram, e liga o auto-merge do GitHub enquanto esses checks ainda estão pendentes.
+O CI já roda os testes. A automação revisa o pull request, comenta e, só em PR de baixo risco, adiciona o label `automerge`. Ela não faz o merge. O workflow Automerge faz checkout só da `main`, lê o pull request pela API e mescla com squash quando `Check` e `Analyze` já passaram, ou liga o auto-merge do GitHub enquanto esses checks ainda estão pendentes.
 
 ## Configuração
 

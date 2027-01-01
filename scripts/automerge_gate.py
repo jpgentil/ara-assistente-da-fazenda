@@ -268,7 +268,7 @@ def resolve_pr_number() -> str:
         fail("GITHUB_EVENT_PATH is missing.")
     with open(event_path, encoding="utf-8") as handle:
         event = json.load(handle)
-    if event_name == "pull_request":
+    if event_name in {"pull_request", "pull_request_target"}:
         return str(event["pull_request"]["number"])
     if event_name == "workflow_run":
         pulls = event.get("workflow_run", {}).get("pull_requests") or []
