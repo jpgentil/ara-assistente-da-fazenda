@@ -5,7 +5,7 @@ import json
 from django.core.management import call_command
 from django.test import LiveServerTestCase, override_settings
 
-from herd.models import Vaccination
+from herd.models import Expense, Vaccination
 from tests.dynamic.http import (
     BrowserSession,
     request_json,
@@ -52,6 +52,34 @@ class LiveSimulatorTests(LiveServerTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["reply"], "Salvei a vacina.")
         self.assertEqual(Vaccination.objects.count(), 1)
+
+    def test_simulator_saves_general_expense_after_confirmation(self):
+        self.browser.get("/")
+        status, body = self.browser.post_json(
+            "/simulator/send",
+            {
+                "phone": PHONE,
+                "text": "Gastei 350 reais de diesel hoje, já paguei",
+                "external_id": "sim-e1",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("despesa geral da fazenda", body["reply"])
+        self.assertIn("diesel", body["reply"])
+        self.assertIn("Confirma?", body["reply"])
+        self.assertNotIn("Lote 1", body["reply"])
+        self.assertEqual(Expense.objects.count(), 0)
+
+        status, body = self.browser.post_json(
+            "/simulator/send",
+            {"phone": PHONE, "text": "sim", "external_id": "sim-e2"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body["reply"], "Salvei a despesa.")
+        expense = Expense.objects.get()
+        self.assertIsNone(expense.lot)
+        self.assertEqual(expense.category, "diesel")
+        self.assertEqual(str(expense.amount), "350.00")
 
     def test_simulator_audio_button_uses_fake_transcription(self):
         self.browser.get("/")

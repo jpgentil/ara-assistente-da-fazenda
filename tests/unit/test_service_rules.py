@@ -44,6 +44,19 @@ class ServiceRuleTests(SimpleTestCase):
         )
         self.assertEqual(missing, ["due_on"])
 
+    def test_expense_without_lot_does_not_require_lot(self):
+        missing = _missing_fields(
+            "expense",
+            {
+                "category": "diesel",
+                "amount": "200",
+                "spent_on": "2026-12-30",
+                "paid": True,
+            },
+            [],
+        )
+        self.assertEqual(missing, [])
+
     def test_uncertain_field_counts_as_missing(self):
         missing = _missing_fields(
             "vaccination",

@@ -71,25 +71,41 @@ class LiveWebhookTests(LiveServerTestCase):
             "Comprei 20 sacos de sal, 1.900 reais, vence dia 10",
         )
         self.assertEqual(status, 200)
-        self.assertIn("Lote 1", body["reply"])
+        self.assertIn("data da compra", body["reply"])
+        self.assertNotIn("Lote 1", body["reply"])
         self.assertEqual(Expense.objects.count(), 0)
 
-        _, body = self.post_message("live-e2", "sim")
-        self.assertIn("data da compra", body["reply"])
-        _, body = self.post_message("live-e3", "hoje")
+        _, body = self.post_message("live-e2", "hoje")
         self.assertIn("já foi paga", body["reply"])
-        _, body = self.post_message("live-e4", "não")
+        _, body = self.post_message("live-e3", "não")
         due = next_day_of_month(10, self.today)
+        self.assertIn("despesa geral da fazenda", body["reply"])
         self.assertIn("R$ 1.900", body["reply"])
         self.assertIn(due.strftime("%d/%m/%Y"), body["reply"])
         self.assertEqual(Expense.objects.count(), 0)
 
-        _, body = self.post_message("live-e5", "sim")
+        _, body = self.post_message("live-e4", "sim")
         self.assertEqual(body["reply"], "Salvei a despesa.")
         expense = Expense.objects.get()
+        self.assertIsNone(expense.lot)
         self.assertEqual(expense.category, "sal")
         self.assertEqual(expense.due_on, due)
         self.assertFalse(expense.paid)
+
+    def test_expense_with_lot_is_saved_on_that_lot(self):
+        status, body = self.post_message(
+            "live-el1",
+            "Comprei ração para o lote 1 hoje, 800 reais, já paguei",
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("despesa do Lote 1", body["reply"])
+        self.assertEqual(Expense.objects.count(), 0)
+
+        _, body = self.post_message("live-el2", "sim")
+        self.assertEqual(body["reply"], "Salvei a despesa.")
+        expense = Expense.objects.get()
+        self.assertEqual(expense.lot.code, 1)
+        self.assertEqual(expense.category, "ração")
 
     def test_no_asks_for_correction_and_duplicate_id_does_not_save_twice(self):
         first_status, first = self.post_message(

@@ -50,32 +50,100 @@ class Phase1AssistantTests(TestCase):
 
     def test_expense_example_asks_missing_fields_then_saves(self):
         reply = send("Comprei 20 sacos de sal, 1.900 reais, vence dia 10", "e-1")
-        self.assertIn("Lote 1", reply)
+        self.assertIn("data da compra", reply)
+        self.assertNotIn("Lote 1", reply)
+        self.assertNotIn("De qual lote", reply)
         self.assertEqual(Expense.objects.count(), 0)
 
-        reply = send("sim", "e-2")
-        self.assertIn("data da compra", reply)
-
-        reply = send("hoje", "e-3")
+        reply = send("hoje", "e-2")
         self.assertIn("já foi paga", reply)
 
-        reply = send("não", "e-4")
+        reply = send("não", "e-3")
+        self.assertIn("despesa geral da fazenda", reply)
         self.assertIn("sal", reply)
         self.assertIn("R$ 1.900", reply)
         self.assertIn("10/01/2027", reply)
         self.assertIn("ainda não paga", reply)
+        self.assertNotIn("Lote 1", reply)
         self.assertEqual(Expense.objects.count(), 0)
 
-        reply = send("sim", "e-5")
+        reply = send("sim", "e-4")
         self.assertEqual(reply, "Salvei a despesa.")
         expense = Expense.objects.get()
-        self.assertEqual(expense.lot, self.lot)
+        self.assertIsNone(expense.lot)
         self.assertEqual(expense.farm, self.lot.farm)
         self.assertEqual(expense.category, "sal")
         self.assertEqual(expense.amount, Decimal("1900"))
         self.assertEqual(expense.spent_on, TODAY)
         self.assertEqual(expense.due_on, date(2027, 1, 10))
         self.assertFalse(expense.paid)
+
+    def test_expense_with_lot_is_associated_and_confirmed(self):
+        reply = send(
+            "Comprei ração para o lote 1 hoje, 800 reais, já paguei",
+            "el-1",
+        )
+        self.assertIn("despesa do Lote 1", reply)
+        self.assertIn("ração", reply)
+        self.assertIn("R$ 800", reply)
+        self.assertIn("já paga", reply)
+        self.assertIn("sim ou não", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+
+        reply = send("sim", "el-2")
+        self.assertEqual(reply, "Salvei a despesa.")
+        expense = Expense.objects.get()
+        self.assertEqual(expense.lot, self.lot)
+        self.assertEqual(expense.farm, self.lot.farm)
+        self.assertEqual(expense.category, "ração")
+        self.assertEqual(expense.amount, Decimal("800"))
+        self.assertEqual(expense.spent_on, TODAY)
+        self.assertTrue(expense.paid)
+
+    def test_expense_with_unknown_lot_is_asked_and_not_saved(self):
+        reply = send(
+            "Comprei diesel para o lote 99 hoje, 200 reais, já paguei",
+            "eu-1",
+        )
+        self.assertIn("Não achei esse lote nesta fazenda", reply)
+        self.assertIn("De qual lote", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+        message = InboundMessage.objects.get(external_id="eu-1")
+        self.assertEqual(message.status, InboundMessage.Status.NEEDS_INFO)
+
+        reply = send("lote 1", "eu-2")
+        self.assertIn("despesa do Lote 1", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+
+        reply = send("sim", "eu-3")
+        self.assertEqual(reply, "Salvei a despesa.")
+        expense = Expense.objects.get()
+        self.assertEqual(expense.lot, self.lot)
+        self.assertEqual(expense.farm, self.lot.farm)
+
+    def test_expense_cannot_use_lot_from_another_farm(self):
+        other = Farm.objects.create(name="Outra Fazenda")
+        Lot.objects.create(
+            farm=other,
+            name="Lote 2",
+            code=2,
+            head_count=10,
+            entry_date=date(2026, 9, 1),
+            entry_avg_weight_kg=Decimal("300"),
+        )
+        reply = send(
+            "Comprei sal para o lote 2 hoje, 150 reais, já paguei",
+            "ef-1",
+        )
+        self.assertIn("Não achei esse lote nesta fazenda", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+
+        send("lote 1", "ef-2")
+        send("sim", "ef-3")
+        expense = Expense.objects.get()
+        self.assertEqual(expense.farm, self.lot.farm)
+        self.assertEqual(expense.lot, self.lot)
+        self.assertEqual(Expense.objects.filter(farm=other).count(), 0)
 
     def test_vaccine_example_confirms_then_saves(self):
         reply = send(

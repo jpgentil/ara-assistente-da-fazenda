@@ -22,6 +22,7 @@ Campos permitidos: lot_code, weighed_on, avg_weight_kg, heads_weighed,
 product, applied_on, next_dose_on, category, amount, spent_on, due_on, paid.
 Datas em YYYY-MM-DD. Não invente valor, data, lote, peso, produto ou quantidade.
 Se um dado não estiver na mensagem, omita o campo.
+Na despesa, o lote é opcional. Se a mensagem não citar lote, omita lot_code.
 hoje e ontem podem ser resolvidos com a data informada.
 "vence dia 10" é o próximo dia 10 a partir de hoje, inclusive hoje.
 "daqui a 30 dias" só vira next_dose_on se a data da aplicação estiver clara.

@@ -33,6 +33,14 @@ class FakeExtractorTests(SimpleTestCase):
         self.assertNotIn("spent_on", result.fields)
         self.assertNotIn("paid", result.fields)
 
+    def test_expense_keeps_cited_lot(self):
+        result = self.extract("Comprei ração para o lote 1 hoje, 800 reais, já paguei")
+        self.assertEqual(result.intent, "expense")
+        self.assertEqual(result.fields["lot_code"], 1)
+        self.assertEqual(result.fields["category"], "ração")
+        self.assertEqual(result.fields["amount"], "800")
+        self.assertTrue(result.fields["paid"])
+
     def test_vaccine_example_resolves_relative_dates(self):
         result = self.extract("Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias")
         self.assertEqual(result.intent, "vaccination")

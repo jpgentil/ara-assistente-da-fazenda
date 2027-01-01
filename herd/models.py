@@ -115,7 +115,12 @@ class Expense(models.Model):
         Farm, on_delete=models.CASCADE, related_name="expenses", verbose_name="fazenda"
     )
     lot = models.ForeignKey(
-        Lot, on_delete=models.CASCADE, related_name="expenses", verbose_name="lote"
+        Lot,
+        on_delete=models.CASCADE,
+        related_name="expenses",
+        verbose_name="lote",
+        null=True,
+        blank=True,
     )
     category = models.CharField("categoria", max_length=80)
     amount = models.DecimalField("valor", max_digits=12, decimal_places=2)
@@ -138,4 +143,5 @@ class Expense(models.Model):
         ordering = ["-spent_on", "-id"]
 
     def __str__(self):
-        return f"{self.category} {self.amount} — {self.lot}"
+        target = self.lot if self.lot_id else self.farm
+        return f"{self.category} {self.amount} — {target}"

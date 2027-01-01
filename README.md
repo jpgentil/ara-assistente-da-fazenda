@@ -14,6 +14,7 @@ O código está em inglês. As mensagens ao fazendeiro estão em português simp
 - Repete o que entendeu e salva só depois do `sim`
 - Com `não`, pede a correção
 - Pergunta o que faltar e não inventa valor, data ou lote
+- Despesa sem lote citado entra como gasto geral da fazenda
 - Ignora a mesma mensagem se ela chegar de novo
 - Separa os dados por fazenda
 - Mostra e corrige os registros no Django admin
@@ -103,3 +104,5 @@ Chaves ficam só no ambiente. Veja `.env.example`.
 - `Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias`
 
 Se faltar um dado, o assistente pergunta. `vence dia 10` vira a data completa na confirmação, e o registro só entra depois do `sim`.
+
+A despesa de sal acima não cita lote, então a confirmação fala em despesa geral da fazenda. Se a mensagem citar um lote, a despesa fica nesse lote.

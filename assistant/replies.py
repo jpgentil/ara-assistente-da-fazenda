@@ -126,8 +126,9 @@ def confirmation(draft: dict, lot_name: str) -> str:
         due = ""
         if fields.get("due_on"):
             due = f", vence em {format_date(fields['due_on'])}"
+        target = f"despesa do {lot_name}" if lot_name else "despesa geral da fazenda"
         body = (
-            f"despesa do {lot_name}, {fields['category']}, "
+            f"{target}, {fields['category']}, "
             f"{format_money(fields['amount'])}, "
             f"{format_date(fields['spent_on'])}{due}, {paid}"
         )

@@ -34,7 +34,7 @@ from transcription.factory import get_transcriber
 REQUIRED = {
     "weighing": ["lot_code", "weighed_on", "avg_weight_kg", "heads_weighed"],
     "vaccination": ["lot_code", "product", "applied_on", "next_dose_on"],
-    "expense": ["lot_code", "category", "amount", "spent_on", "paid", "due_on"],
+    "expense": ["category", "amount", "spent_on", "paid", "due_on"],
 }
 
 
@@ -292,7 +292,7 @@ def _continue_draft(conversation, user, inbound, draft) -> str:
             status=InboundMessage.Status.AWAITING_CONFIRMATION
         )
     lot = _lot_by_code(user, fields.get("lot_code"))
-    return confirmation(draft, lot.name if lot else "lote")
+    return confirmation(draft, lot.name if lot else "")
 
 
 def _missing_fields(intent: str, fields: dict, uncertain: list) -> list[str]:
@@ -346,7 +346,8 @@ def _save_draft(conversation, user, inbound) -> str:
     fields = draft.get("fields") or {}
     missing = _missing_fields(intent, fields, draft.get("uncertain") or [])
     lot = _lot_by_code(user, fields.get("lot_code"))
-    if missing or lot is None or lot.farm_id != user.farm_id:
+    lot_required = intent != "expense" or bool(fields.get("lot_code"))
+    if missing or (lot_required and (lot is None or lot.farm_id != user.farm_id)):
         inbound.status = InboundMessage.Status.NEEDS_INFO
         return _continue_draft(conversation, user, inbound, draft)
 
