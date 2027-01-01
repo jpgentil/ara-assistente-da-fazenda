@@ -193,7 +193,7 @@ def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> 
     if not inbound.original_text:
         inbound.original_text = text
 
-    query_reply = _handle_financial_query(user, inbound, text)
+    query_reply = _handle_financial_query(user, inbound, text, today)
     if query_reply:
         return query_reply
 
@@ -239,18 +239,95 @@ def _financial_query_kind(text: str) -> str | None:
     return None
 
 
-def _handle_financial_query(user: FarmUser, inbound: InboundMessage, text: str) -> str | None:
+def _cited_lot_code(text: str) -> int | None:
+    match = re.search(r"\blote\s+(\d+)\b", text)
+    if not match:
+        return None
+    return int(match.group(1))
+
+
+def _cited_year(text: str) -> int | None:
+    match = re.search(r"\b(20\d{2})\b", text)
+    if not match:
+        return None
+    return int(match.group(1))
+
+
+def _cited_day(text: str) -> int | None:
+    match = re.search(r"\bdia\s+(\d{1,2})\b", text)
+    if not match:
+        return None
+    return int(match.group(1))
+
+
+def _wants_current_month(text: str) -> bool:
+    return any(
+        marker in text
+        for marker in (
+            "esse mês",
+            "este mês",
+            "neste mês",
+            "esse mes",
+            "este mes",
+            "neste mes",
+        )
+    )
+
+
+def _most_recent_day(day: int, today: date) -> date | None:
+    if day < 1 or day > 31:
+        return None
+    year = today.year
+    month = today.month
+    for _ in range(14):
+        try:
+            candidate = date(year, month, day)
+        except ValueError:
+            candidate = None
+        if candidate and candidate <= today:
+            return candidate
+        month -= 1
+        if month < 1:
+            month = 12
+            year -= 1
+    return None
+
+
+def _handle_financial_query(
+    user: FarmUser, inbound: InboundMessage, text: str, today: date
+) -> str | None:
     kind = _financial_query_kind(text)
     if kind is None:
         return None
     if not can_view(user.role, "expense"):
         inbound.status = InboundMessage.Status.REJECTED
         return permission_denied()
-    expenses = list(Expense.objects.filter(farm=user.farm).order_by("-spent_on", "-id"))
-    total = sum((item.amount for item in expenses), Decimal("0"))
+    lowered = (text or "").strip().lower()
+    expenses = Expense.objects.filter(farm=user.farm)
+    lot_code = _cited_lot_code(lowered)
+    if lot_code is not None:
+        lot = Lot.objects.filter(farm=user.farm, code=lot_code).first()
+        if lot is None:
+            inbound.status = InboundMessage.Status.NEEDS_INFO
+            return lot_missing_on_farm()
+        expenses = expenses.filter(lot=lot)
+    year = _cited_year(lowered)
+    if year is not None:
+        expenses = expenses.filter(spent_on__year=year)
+    if _wants_current_month(lowered):
+        expenses = expenses.filter(spent_on__year=today.year, spent_on__month=today.month)
+    day = _cited_day(lowered)
+    if day is not None:
+        spent_on = _most_recent_day(day, today)
+        if spent_on is None:
+            inbound.status = InboundMessage.Status.NEEDS_INFO
+            return not_understood()
+        expenses = expenses.filter(spent_on=spent_on)
+    rows = list(expenses.order_by("-spent_on", "-id"))
+    total = sum((item.amount for item in rows), Decimal("0"))
     inbound.status = InboundMessage.Status.RECEIVED
     if kind == "list":
-        return expense_list([(item.category, item.amount) for item in expenses], total)
+        return expense_list([(item.category, item.amount) for item in rows], total)
     return expense_total(total)
 
 
