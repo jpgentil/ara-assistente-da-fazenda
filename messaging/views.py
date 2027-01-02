@@ -85,11 +85,17 @@ def whatsapp_webhook(request):
         return JsonResponse({"error": "invalid payload"}, status=400)
 
     replies = []
+    failed = False
     for message in WhatsAppAdapter.parse_messages(payload):
-        reply = handle_inbound(message)
+        try:
+            reply = handle_inbound(message)
+        except Exception:
+            logger.exception("Inbound message failed and waits for redelivery.")
+            failed = True
+            continue
         try:
             WhatsAppAdapter.send_text(message.phone, reply)
         except Exception:
             logger.warning("WhatsApp send status=error message_id=")
         replies.append({"external_id": message.external_id, "reply": reply})
-    return JsonResponse({"ok": True, "replies": replies})
+    return JsonResponse({"ok": not failed, "replies": replies}, status=500 if failed else 200)

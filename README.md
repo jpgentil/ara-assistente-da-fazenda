@@ -16,6 +16,7 @@ O código está em inglês. As mensagens ao fazendeiro estão em português simp
 - Pergunta o que faltar e não inventa valor, data ou lote
 - Despesa sem lote citado entra como gasto geral da fazenda
 - Ignora a mesma mensagem se ela chegar de novo
+- Se algo falha no meio, desfaz tudo e processa a mensagem quando ela for reenviada. Se a conversa já andou, pede para a pessoa repetir
 - Separa os dados por fazenda
 - Usa o papel da pessoa na fazenda: dono, gerente ou funcionário
 - Mostra e corrige os registros no Django admin

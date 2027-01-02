@@ -2,6 +2,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
 from assistant import clock
@@ -16,6 +17,7 @@ from assistant.replies import (
     ask_again,
     ask_correction,
     ask_farm,
+    ask_to_repeat,
     ask_yes_or_no,
     audio_failed,
     cancelled_without_saving,
@@ -59,26 +61,35 @@ REQUIRED = {
 
 def handle_inbound(message: InternalMessage, today: date | None = None) -> str:
     today = today or clock.today()
-    existing = InboundMessage.objects.filter(external_id=message.external_id).first()
-    if existing:
-        return existing.reply_text
-
-    phone = normalize_phone(message.phone)
+    inbound, created = InboundMessage.objects.get_or_create(
+        external_id=message.external_id,
+        defaults={
+            "phone": normalize_phone(message.phone),
+            "original_text": message.text or "",
+            "audio_ref": message.audio.external_id if message.audio else "",
+        },
+    )
+    if inbound.reply_text:
+        return inbound.reply_text
     try:
         with transaction.atomic():
-            inbound = InboundMessage.objects.create(
-                external_id=message.external_id,
-                phone=phone,
-                original_text=message.text or "",
-                audio_ref=(message.audio.external_id if message.audio else ""),
-                status=InboundMessage.Status.RECEIVED,
-            )
-    except IntegrityError:
-        stored = InboundMessage.objects.get(external_id=message.external_id)
-        return stored.reply_text
+            return _reply_once(inbound.pk, message, today, redelivered=not created)
+    except Exception:
+        InboundMessage.objects.filter(pk=inbound.pk, reply_text="").update(
+            status=InboundMessage.Status.FAILED
+        )
+        raise
 
-    reply = _process(inbound, message, today)
-    inbound.reply_text = reply
+
+def _reply_once(pk: int, message: InternalMessage, today: date, redelivered: bool) -> str:
+    inbound = InboundMessage.objects.select_for_update().get(pk=pk)
+    if inbound.reply_text:
+        return inbound.reply_text
+    if redelivered and _conversation_moved_on(inbound):
+        inbound.status = InboundMessage.Status.FAILED
+        inbound.reply_text = ask_to_repeat()
+    else:
+        inbound.reply_text = _process(inbound, message, today)
     inbound.save(
         update_fields=[
             "reply_text",
@@ -89,7 +100,12 @@ def handle_inbound(message: InternalMessage, today: date | None = None) -> str:
             "original_text",
         ]
     )
-    return reply
+    return inbound.reply_text
+
+
+def _conversation_moved_on(inbound: InboundMessage) -> bool:
+    later = InboundMessage.objects.filter(phone=inbound.phone, pk__gt=inbound.pk)
+    return later.exclude(reply_text="").exists()
 
 
 def _memberships(phone: str) -> list[FarmUser]:
@@ -128,7 +144,7 @@ def _resolve_user(inbound: InboundMessage, text: str) -> tuple[FarmUser | None, 
     if len(memberships) == 1:
         return memberships[0], None
 
-    session, _ = FarmPhoneSession.objects.get_or_create(phone=inbound.phone)
+    session, _ = FarmPhoneSession.objects.select_for_update().get_or_create(phone=inbound.phone)
     farms = [item.farm for item in memberships]
     if session.choosing_farm or _wants_farm_switch(text) or session.farm_user_id is None:
         if session.choosing_farm and not _wants_farm_switch(text):
@@ -208,7 +224,7 @@ def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> 
     if query_reply:
         return query_reply
 
-    conversation, _ = Conversation.objects.get_or_create(farm_user=user)
+    conversation, _ = Conversation.objects.select_for_update().get_or_create(farm_user=user)
     return _advance(conversation, user, inbound, text, today)
 
 
@@ -385,10 +401,7 @@ def _handle_collecting(conversation, user, inbound, text, today) -> str:
     fields = dict(draft.get("fields") or {})
 
     if field == "amount" and is_no(text):
-        conversation.state = Conversation.State.IDLE
-        conversation.draft = {}
-        conversation.pending_field = ""
-        conversation.save()
+        _reset(conversation)
         inbound.status = InboundMessage.Status.REJECTED
         return cancelled_without_saving()
 
@@ -496,6 +509,13 @@ def _continue_draft(conversation, user, inbound, draft) -> str:
         lot = _lot_by_code(user, fields.get("lot_code"))
         return prompt_for(field, lot.name if lot else "")
 
+    lot = _lot_by_code(user, fields.get("lot_code"))
+    rejected = _rejected_fields(_build_record(intent, user, lot, fields), fields)
+    if rejected:
+        kept = {name: value for name, value in fields.items() if name not in rejected}
+        draft["fields"] = kept
+        return ask_again(_continue_draft(conversation, user, inbound, draft))
+
     conversation.draft = draft
     conversation.state = Conversation.State.CONFIRMING
     conversation.pending_field = ""
@@ -506,7 +526,6 @@ def _continue_draft(conversation, user, inbound, draft) -> str:
         InboundMessage.objects.filter(pk=conversation.source_message_id).update(
             status=InboundMessage.Status.AWAITING_CONFIRMATION
         )
-    lot = _lot_by_code(user, fields.get("lot_code"))
     return confirmation(draft, lot.name if lot else "")
 
 
@@ -591,6 +610,43 @@ def _parse_field(field: str, text: str, today: date):
     return None
 
 
+def _build_record(intent: str, user: FarmUser, lot: Lot | None, fields: dict):
+    if intent == "weighing":
+        return Weighing(
+            farm=user.farm,
+            lot=lot,
+            weighed_on=date.fromisoformat(fields["weighed_on"]),
+            avg_weight_kg=Decimal(str(fields["avg_weight_kg"])),
+            heads_weighed=int(fields["heads_weighed"]),
+        )
+    if intent == "vaccination":
+        return Vaccination(
+            farm=user.farm,
+            lot=lot,
+            product=fields["product"],
+            applied_on=date.fromisoformat(fields["applied_on"]),
+            next_dose_on=date.fromisoformat(fields["next_dose_on"]),
+        )
+    due = fields.get("due_on")
+    return Expense(
+        farm=user.farm,
+        lot=lot,
+        category=fields["category"],
+        amount=Decimal(str(fields["amount"])),
+        spent_on=date.fromisoformat(fields["spent_on"]),
+        due_on=date.fromisoformat(due) if due else None,
+        paid=bool(fields["paid"]),
+    )
+
+
+def _rejected_fields(record, fields: dict) -> set[str]:
+    try:
+        record.clean_fields()
+    except ValidationError as error:
+        return set(error.message_dict) & set(fields)
+    return set()
+
+
 def _save_draft(conversation, user, inbound) -> str:
     draft = conversation.draft or {}
     intent = draft.get("intent")
@@ -606,45 +662,14 @@ def _save_draft(conversation, user, inbound) -> str:
         return _continue_draft(conversation, user, inbound, draft)
 
     source = conversation.source_message or inbound
+    record = _build_record(intent, user, lot, fields)
+    record.source_message = source
     try:
         with transaction.atomic():
-            if intent == "weighing":
-                Weighing.objects.create(
-                    farm=user.farm,
-                    lot=lot,
-                    weighed_on=date.fromisoformat(fields["weighed_on"]),
-                    avg_weight_kg=Decimal(str(fields["avg_weight_kg"])),
-                    heads_weighed=int(fields["heads_weighed"]),
-                    source_message=source,
-                )
-            elif intent == "vaccination":
-                Vaccination.objects.create(
-                    farm=user.farm,
-                    lot=lot,
-                    product=fields["product"],
-                    applied_on=date.fromisoformat(fields["applied_on"]),
-                    next_dose_on=date.fromisoformat(fields["next_dose_on"]),
-                    source_message=source,
-                )
-            elif intent == "expense":
-                due = fields.get("due_on")
-                Expense.objects.create(
-                    farm=user.farm,
-                    lot=lot,
-                    category=fields["category"],
-                    amount=Decimal(str(fields["amount"])),
-                    spent_on=date.fromisoformat(fields["spent_on"]),
-                    due_on=date.fromisoformat(due) if due else None,
-                    paid=bool(fields["paid"]),
-                    source_message=source,
-                )
-            else:
-                inbound.status = InboundMessage.Status.FAILED
-                return not_understood()
-    except IntegrityError:
-        inbound.status = InboundMessage.Status.SAVED
-        _reset(conversation)
-        return saved(intent)
+            record.save()
+    except (IntegrityError, ValidationError):
+        if not type(record).objects.filter(source_message=source).exists():
+            raise
 
     InboundMessage.objects.filter(pk=source.pk).update(status=InboundMessage.Status.SAVED)
     inbound.status = InboundMessage.Status.SAVED
