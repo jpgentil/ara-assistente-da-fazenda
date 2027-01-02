@@ -110,3 +110,34 @@ Chaves ficam só no ambiente. Veja `.env.example`.
 Se faltar um dado, o assistente pergunta. `vence dia 10` vira a data completa na confirmação, e o registro só entra depois do `sim`.
 
 A despesa de sal acima não cita lote, então a confirmação fala em despesa geral da fazenda. Se a mensagem citar um lote, a despesa fica nesse lote.
+
+## Papéis na fazenda
+
+Cada pessoa entra numa fazenda como dono, gerente ou funcionário. O papel vale só naquela fazenda: o mesmo telefone pode ser funcionário numa e dono em outra.
+
+Se o cadastro não informar o papel, o primeiro usuário da fazenda vira dono e os seguintes viram funcionário. No admin dá para gravar o papel na mão, inclusive mais de um dono.
+
+No WhatsApp, nesta fase:
+
+- Dono e gerente registram pesagem, vacina e despesa, e consultam totais e listas de despesa da fazenda.
+- Funcionário registra pesagem, vacina e despesa. Na confirmação, vê o valor que acabou de informar. Não vê total, lista nem resumo financeiro. A resposta é `Você não pode fazer isso nesta fazenda. Fale com o responsável.`
+
+Telefone sem vínculo ativo ouve `Não encontrei este telefone. Fale com o responsável da fazenda.` e não grava nada.
+
+## Consultas de despesa
+
+Dono e gerente podem perguntar o total ou pedir a lista. A resposta cobre só o que foi perguntado e só da fazenda em uso.
+
+Filtros que o assistente entende hoje:
+
+- Total geral, por exemplo `Qual o total das despesas?` ou `quanto gastei?`
+- Mês: `esse mês`, `mês passado`, `novembro`, `dezembro de 2025`
+- Ano: `esse ano`, `ano passado`, `2026`
+- Dia: `hoje`, `ontem`, `anteontem`, `dia 10`, `10/11`, `5 de novembro`
+- Semana: `essa semana`, `semana passada`
+- Lote pelo número, por exemplo `total de despesas do lote 3`
+- Tipo de despesa já gravado, por exemplo `quanto gastei com diesel?`
+
+Lote que não existe nesta fazenda responde `Não achei esse lote nesta fazenda. De qual lote?` e não mostra total de outro lote.
+
+Se a pergunta traz um filtro que o assistente não entende, ele não mostra um total. A resposta é `Ainda não sei separar as despesas desse jeito. Pergunte por um lote, um tipo de despesa, um dia, uma semana, um mês ou um ano.` Exemplos que ainda não filtram: lote por extenso (`lote um`), dois lotes na mesma pergunta, intervalo (`de novembro a dezembro`) e `últimos 30 dias`.
