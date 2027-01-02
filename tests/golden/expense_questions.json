@@ -42,6 +42,10 @@
     {"question": "total de despesas do lote 3 em novembro", "total": "R$ 500"},
     {"question": "quanto eu gastei ontem?", "total": "R$ 20"},
     {"question": "quanto a gente gastou em novembro?", "total": "R$ 500"},
+    {"question": "quanto gastei novembro passado?", "total": "R$ 500"},
+    {"question": "quanto gastei em março de 2026?", "total": "R$ 0"},
+    {"question": "quanto gastei 10/11?", "total": "R$ 0"},
+    {"question": "quanto gastei 10/11/2026?", "total": "R$ 0"},
     {"question": "liste as despesas de novembro", "total": "R$ 500"},
     {"question": "quais despesas do lote 1?", "total": "R$ 100"}
   ],

@@ -34,6 +34,7 @@ LIST_MARKERS = (
     "despesas anteriores",
 )
 AMOUNT_RE = re.compile(r"r\$\s*\d|\d\s*(?:mil\s+)?reais\b|,\s*\d|\b(?:gastei|comprei|paguei)\s+\d")
+NUMERIC_DATE_RE = re.compile(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b")
 FILLER_PHRASES_RE = re.compile(
     r"\b(?:bom dia|boa tarde|boa noite|por favor|total geral|qual e o|quais sao as"
     r"|(?:n?esta|n?essa|dessa|desta|da|na|minha) fazenda|despesas anteriores(?!\s+a\b))\b"
@@ -80,6 +81,59 @@ FILLER_WORDS = frozenset(
         "lista",
         "listar",
         "reais",
+        "passado",
+        "passada",
+    ]
+)
+PERIOD_HINTS = frozenset(
+    [
+        "trimestre",
+        "quinzena",
+        "bimestre",
+        "semestre",
+        "safra",
+        "retrasado",
+        "retrasada",
+        "feriado",
+        "desde",
+        "ate",
+        "antes",
+        "depois",
+        "apos",
+        "entre",
+        "ultimos",
+        "ultimo",
+        "ultima",
+        "dias",
+        "dia",
+        "hoje",
+        "ontem",
+        "anteontem",
+        "semana",
+        "mes",
+        "ano",
+        "sexta",
+        "segunda",
+        "terca",
+        "quarta",
+        "quinta",
+        "sabado",
+        "domingo",
+        "feira",
+        "anteriores",
+        "anterior",
+        "janeiro",
+        "fevereiro",
+        "marco",
+        "abril",
+        "maio",
+        "junho",
+        "julho",
+        "agosto",
+        "setembro",
+        "outubro",
+        "novembro",
+        "dezembro",
     ]
 )
 THIS = r"(?:n?esse|n?este|d?esse|d?este)"
@@ -111,7 +165,7 @@ def plain(text: str) -> str:
 
 def question_kind(text: str) -> str | None:
     lowered = plain(text)
-    if AMOUNT_RE.search(lowered):
+    if AMOUNT_RE.search(NUMERIC_DATE_RE.sub(" ", lowered)):
         return None
     if QUESTION_RE.search(lowered) or any(marker in lowered for marker in TOTAL_MARKERS):
         return "total"
@@ -123,6 +177,14 @@ def question_kind(text: str) -> str | None:
 def category_matches(category: str, words: tuple[str, ...]) -> bool:
     available = set(re.findall(r"\w+", plain(category)))
     return all(word in available for word in words)
+
+
+def has_period_reference(text: str, words: tuple[str, ...] = ()) -> bool:
+    tokens = set(re.findall(r"\w+", plain(text)))
+    tokens.update(words)
+    if tokens & PERIOD_HINTS:
+        return True
+    return bool(NUMERIC_DATE_RE.search(plain(text)))
 
 
 def _day(value: date) -> Period:

@@ -12,7 +12,7 @@ O código está em inglês. As mensagens ao fazendeiro estão em português simp
 - Transcreve áudio por uma interface; o padrão é um transcritor falso
 - Extrai os dados em JSON validado; o padrão é um extrator falso
 - Repete o que entendeu e salva só depois do `sim`
-- Com `não`, pede a correção
+- Com `não`, pede a correção. Se ainda estiver pedindo o valor da despesa, `não` cancela e responde `Não salvei nada.`
 - Pergunta o que faltar e não inventa valor, data ou lote
 - Despesa sem lote citado entra como gasto geral da fazenda
 - Ignora a mesma mensagem se ela chegar de novo
@@ -133,11 +133,15 @@ Filtros que o assistente entende hoje:
 - Total geral, por exemplo `Qual o total das despesas?` ou `quanto gastei?`
 - Mês: `esse mês`, `mês passado`, `novembro`, `dezembro de 2025`
 - Ano: `esse ano`, `ano passado`, `2026`
-- Dia: `hoje`, `ontem`, `anteontem`, `dia 10`, `10/11`, `5 de novembro`
+- Dia: `hoje`, `ontem`, `anteontem`, `dia 10`, `10/11`, `10/11/2026`, `5 de novembro`. `quanto gastei 10/11?` é consulta daquele dia, não registro.
 - Semana: `essa semana`, `semana passada`
 - Lote pelo número, por exemplo `total de despesas do lote 3`
 - Tipo de despesa já gravado, por exemplo `quanto gastei com diesel?`
 
 Lote que não existe nesta fazenda responde `Não achei esse lote nesta fazenda. De qual lote?` e não mostra total de outro lote.
 
-Se a pergunta traz um filtro que o assistente não entende, ele não mostra um total. A resposta é `Ainda não sei separar as despesas desse jeito. Pergunte por um lote, um tipo de despesa, um dia, uma semana, um mês ou um ano.` Exemplos que ainda não filtram: lote por extenso (`lote um`), dois lotes na mesma pergunta, intervalo (`de novembro a dezembro`) e `últimos 30 dias`.
+Se a pergunta traz um período que o assistente não entende, ele não mostra um total. A resposta é `De qual período? Diga um dia, uma semana, um mês ou um ano.` Exemplos: `trimestre`, `desde novembro`, `últimos 30 dias` e `de novembro a dezembro`.
+
+Se a pergunta traz outro filtro que o assistente não entende, ele também não mostra um total. A resposta é `Ainda não sei separar as despesas desse jeito. Pergunte por um lote, um tipo de despesa, um dia, uma semana, um mês ou um ano.` Exemplos: lote por extenso (`lote um`) e dois lotes na mesma pergunta.
+
+O total diz o recorte perguntado, por exemplo `Total de novembro de 2026: R$ 70.`, `Total do Lote 3: R$ 500.` ou `Total de ração, Lote 3, novembro de 2026: R$ 500.`
