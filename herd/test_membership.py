@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -217,6 +218,11 @@ class FarmMembershipRaceTests(TransactionTestCase):
         os.close(descriptor)
         self._sqlite_race_path = path
         self._sqlite_memory_name = connection.settings_dict["NAME"]
+        self._sqlite_memory_keepalive = sqlite3.connect(
+            self._sqlite_memory_name,
+            uri=True,
+            check_same_thread=False,
+        )
         self._point_sqlite_at(f"file:{self._sqlite_race_path}")
         call_command("migrate", verbosity=0, interactive=False)
 
@@ -224,6 +230,8 @@ class FarmMembershipRaceTests(TransactionTestCase):
         if self._sqlite_race_path is None:
             return
         self._point_sqlite_at(self._sqlite_memory_name)
+        self.assertIn("herd_farm", connection.introspection.table_names())
+        self._sqlite_memory_keepalive.close()
         Path(self._sqlite_race_path).unlink(missing_ok=True)
 
     def _point_sqlite_at(self, name):
