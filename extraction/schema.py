@@ -21,6 +21,7 @@ FIELD_NAMES = {
 }
 
 DATE_FIELDS = {"weighed_on", "applied_on", "next_dose_on", "spent_on", "due_on"}
+EXPECTED_DATE_FIELDS = {"next_dose_on", "due_on"}
 DECIMAL_FIELDS = {"avg_weight_kg", "amount"}
 INT_FIELDS = {"lot_code", "heads_weighed"}
 
@@ -83,7 +84,11 @@ def _parse_int(value):
     return number
 
 
-def validate_extraction(payload: dict) -> Extraction:
+def _is_future_event(key: str, value: str | None, today: date) -> bool:
+    return key not in EXPECTED_DATE_FIELDS and bool(value) and date.fromisoformat(value) > today
+
+
+def validate_extraction(payload: dict, today: date | None = None) -> Extraction:
     if not isinstance(payload, dict):
         raise ExtractionError("extraction must be an object")
 
@@ -104,7 +109,9 @@ def validate_extraction(payload: dict) -> Extraction:
         if key not in FIELD_NAMES or value in (None, ""):
             continue
         if key in DATE_FIELDS:
-            fields[key] = _parse_date(value)
+            parsed = _parse_date(value)
+            if today is None or not _is_future_event(key, parsed, today):
+                fields[key] = parsed
         elif key in DECIMAL_FIELDS:
             fields[key] = _parse_decimal(value)
         elif key in INT_FIELDS:
