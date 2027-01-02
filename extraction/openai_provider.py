@@ -12,7 +12,8 @@ from extraction.schema import Extraction, ExtractionError, validate_extraction
 SYSTEM_PROMPT = """Você extrai dados de mensagens de fazendeiros.
 Responda só com JSON neste formato:
 {
-  "intent": "weighing" | "vaccination" | "handling" | "pasture" | "expense" | "unknown",
+  "intent": "weighing" | "vaccination" | "handling" | "pasture"
+    | "planting" | "harvest" | "expense" | "unknown",
   "confidence": "high" | "low",
   "fields": {},
   "missing": [],
@@ -20,9 +21,14 @@ Responda só com JSON neste formato:
 }
 Campos permitidos: lot_code, weighed_on, avg_weight_kg, heads_weighed,
 product, applied_on, next_dose_on, kind, done_on, pasture_name, work_kind, worked_on,
+crop, plot_name, area_ha, planted_on, variety, harvested_on,
 category, amount, spent_on, due_on, paid.
-Datas em YYYY-MM-DD. Não invente valor, data, lote, peso, produto, manejo, pasto ou quantidade.
+Datas em YYYY-MM-DD. Não invente valor, data, lote, peso, produto, manejo,
+pasto, cultura, talhão, área ou quantidade.
 Se um dado não estiver na mensagem, omita o campo.
+No plantio, area_ha é a área em hectares. Se a unidade não for dita, use hectare.
+variety só entra se a mensagem disser a variedade.
+plot_name é o talhão citado. Talhão não é lote de gado.
 No manejo, kind é o tipo dito, como vermifugação, castração, desmama, marcação ou troca de pasto.
 Se a mensagem só disser manejo, sem o tipo, omita kind.
 No pasto, work_kind é entrada, saída, roçagem, adubação ou reforma.

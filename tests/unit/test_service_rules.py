@@ -28,6 +28,18 @@ class ServiceRuleTests(SimpleTestCase):
         )
         self.assertEqual(missing, [])
 
+    def test_planting_requires_crop_plot_area_and_date(self):
+        missing = _missing_fields("planting", {"plot_name": "Talhão 1"}, [])
+        self.assertEqual(missing, ["crop", "area_ha", "planted_on"])
+
+    def test_harvest_does_not_require_quantity(self):
+        missing = _missing_fields(
+            "harvest",
+            {"crop": "soja", "plot_name": "Talhão 1", "harvested_on": "2026-12-30"},
+            [],
+        )
+        self.assertEqual(missing, [])
+
     def test_pasture_entry_requires_lot_and_does_not_fill_it(self):
         missing = _missing_fields(
             "pasture",
@@ -106,3 +118,8 @@ class ServiceRuleTests(SimpleTestCase):
         self.assertEqual(_parse_field("work_kind", "roçagem", TODAY), "roçagem")
         self.assertIsNone(_parse_field("work_kind", "não", TODAY))
         self.assertEqual(_parse_field("pasture_name", "piquete 1", TODAY), "piquete 1")
+        self.assertEqual(_parse_field("planted_on", "hoje", TODAY), "2026-12-30")
+        self.assertEqual(_parse_field("area_ha", "20 ha", TODAY), "20")
+        self.assertEqual(_parse_field("crop", "soja", TODAY), "soja")
+        self.assertIsNone(_parse_field("crop", "não", TODAY))
+        self.assertEqual(_parse_field("plot_name", "talhão 1", TODAY), "talhão 1")

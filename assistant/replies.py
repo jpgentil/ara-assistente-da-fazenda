@@ -30,6 +30,14 @@ def format_kg(value) -> str:
     return f"{text} kg"
 
 
+def format_ha(value) -> str:
+    number = Decimal(str(value))
+    if number == number.to_integral():
+        return f"{int(number)} ha"
+    text = format(number, "f").replace(".", ",")
+    return f"{text} ha"
+
+
 def format_money(value) -> str:
     number = Decimal(str(value)).quantize(Decimal("0.01"))
     whole, cents = f"{number:.2f}".split(".")
@@ -141,6 +149,8 @@ def saved(intent: str) -> str:
         "vaccination": "Salvei a vacina.",
         "handling": "Salvei o manejo.",
         "pasture": "Salvei o manejo de pasto.",
+        "planting": "Salvei o plantio.",
+        "harvest": "Salvei a colheita.",
         "expense": "Salvei a despesa.",
     }
     return labels.get(intent, "Salvei o registro.")
@@ -152,6 +162,10 @@ def lot_missing_on_farm() -> str:
 
 def pasture_missing_on_farm() -> str:
     return "Não achei esse pasto nesta fazenda. Qual o piquete ou pasto?"
+
+
+def plot_missing_on_farm() -> str:
+    return "Não achei esse talhão nesta fazenda. Qual o talhão?"
 
 
 PROMPTS = {
@@ -170,6 +184,12 @@ PROMPTS = {
     "worked_on": "Qual foi a data do manejo de pasto?",
     "pasture_name": "Qual o piquete ou pasto?",
     "pasture_confirm": "Foi no {lot_name}?",
+    "crop": "Qual foi a cultura?",
+    "plot_name": "Qual o talhão?",
+    "plot_confirm": "Foi no {lot_name}?",
+    "area_ha": "Qual foi a área em hectares?",
+    "planted_on": "Qual foi a data do plantio?",
+    "harvested_on": "Qual foi a data da colheita?",
     "category": "Qual foi a despesa?",
     "amount": "Qual foi o valor?",
     "spent_on": "Qual foi a data da compra?",
@@ -206,6 +226,17 @@ def confirmation(draft: dict, lot_name: str) -> str:
         body = (
             f"manejo de pasto{lot_bit} no {pasture_name}, {fields['work_kind']}, "
             f"{format_date(fields['worked_on'])}"
+        )
+    elif intent == "planting":
+        variety = f", variedade {fields['variety']}" if fields.get("variety") else ""
+        body = (
+            f"plantio de {fields['crop']} no {fields['plot_name']}, "
+            f"{format_ha(fields['area_ha'])}, {format_date(fields['planted_on'])}{variety}"
+        )
+    elif intent == "harvest":
+        body = (
+            f"colheita de {fields['crop']} no {fields['plot_name']}, "
+            f"{format_date(fields['harvested_on'])}"
         )
     elif intent == "expense":
         paid = "já paga" if fields.get("paid") else "ainda não paga"

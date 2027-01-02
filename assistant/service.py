@@ -32,6 +32,7 @@ from assistant.replies import (
     parse_int_answer,
     pasture_missing_on_farm,
     permission_denied,
+    plot_missing_on_farm,
     prompt_for,
     saved,
     unknown_phone,
@@ -44,9 +45,12 @@ from herd.models import (
     FarmPhoneSession,
     FarmUser,
     Handling,
+    Harvest,
     Lot,
     Pasture,
     PastureWork,
+    Planting,
+    Plot,
     Vaccination,
     Weighing,
 )
@@ -62,6 +66,8 @@ REQUIRED = {
     "vaccination": ["lot_code", "product", "applied_on", "next_dose_on"],
     "handling": ["lot_code", "kind", "done_on"],
     "pasture": ["pasture_name", "work_kind", "worked_on"],
+    "planting": ["crop", "plot_name", "area_ha", "planted_on"],
+    "harvest": ["crop", "plot_name", "harvested_on"],
     "expense": ["category", "amount", "spent_on", "paid", "due_on"],
 }
 PASTURE_LOT_KINDS = frozenset({"entrada", "saída"})
@@ -302,6 +308,25 @@ def _pasture_by_name(user: FarmUser, name) -> Pasture | None:
     return None
 
 
+def _plots(user: FarmUser) -> list[Plot]:
+    return list(Plot.objects.filter(farm=user.farm).order_by("name", "id"))
+
+
+def _plot_by_name(user: FarmUser, name) -> Plot | None:
+    raw = str(name or "").strip()
+    if not raw:
+        return None
+    match = Plot.objects.filter(farm=user.farm, name__iexact=raw).first()
+    if match:
+        return match
+    numbered = re.search(r"\btalh[aã]o\s+(\d+)\b", raw.lower())
+    if numbered:
+        return Plot.objects.filter(
+            farm=user.farm, name__iexact=f"Talhão {numbered.group(1)}"
+        ).first()
+    return None
+
+
 def _advance(
     conversation: Conversation, user: FarmUser, inbound: InboundMessage, text: str, today: date
 ) -> str:
@@ -455,6 +480,22 @@ def _handle_collecting(conversation, user, inbound, text, today) -> str:
                 inbound.status = InboundMessage.Status.NEEDS_INFO
                 return prompt_for("pasture_confirm", pastures[0].name if pastures else "")
             fields["pasture_name"] = parsed
+    elif field == "plot_confirm":
+        plots = _plots(user)
+        if is_yes(text) and len(plots) == 1:
+            fields["plot_name"] = plots[0].name
+        elif is_no(text):
+            conversation.pending_field = "plot_name"
+            conversation.draft = {**draft, "fields": fields}
+            conversation.save()
+            inbound.status = InboundMessage.Status.NEEDS_INFO
+            return prompt_for("plot_name")
+        else:
+            parsed = _parse_field("plot_name", text, today)
+            if parsed is None:
+                inbound.status = InboundMessage.Status.NEEDS_INFO
+                return prompt_for("plot_confirm", plots[0].name if plots else "")
+            fields["plot_name"] = parsed
     else:
         parsed = _parse_field(field, text, today)
         if parsed is None:
@@ -523,7 +564,36 @@ def _continue_draft(conversation, user, inbound, draft) -> str:
         fields["pasture_name"] = pasture.name
         draft["fields"] = fields
 
+    if intent in {"planting", "harvest"} and fields.get("plot_name"):
+        plot = _plot_by_name(user, fields.get("plot_name"))
+        if plot is None:
+            fields.pop("plot_name", None)
+            draft["fields"] = fields
+            conversation.draft = draft
+            conversation.state = Conversation.State.COLLECTING
+            conversation.pending_field = "plot_name"
+            conversation.source_message = conversation.source_message or inbound
+            conversation.save()
+            inbound.status = InboundMessage.Status.NEEDS_INFO
+            return plot_missing_on_farm()
+        fields["plot_name"] = plot.name
+        draft["fields"] = fields
+
     missing = _missing_fields(intent, fields, draft.get("uncertain") or [])
+    if "plot_name" in missing and not fields.get("plot_name"):
+        plots = _plots(user)
+        conversation.draft = draft
+        conversation.state = Conversation.State.COLLECTING
+        conversation.source_message = conversation.source_message or inbound
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        if len(plots) == 1:
+            conversation.pending_field = "plot_confirm"
+            conversation.save()
+            return prompt_for("plot_confirm", plots[0].name)
+        conversation.pending_field = "plot_name"
+        conversation.save()
+        return prompt_for("plot_name")
+
     if "pasture_name" in missing and not fields.get("pasture_name"):
         pastures = _pastures(user)
         conversation.draft = draft
@@ -646,11 +716,16 @@ def _parse_field(field: str, text: str, today: date):
         "due_on",
         "done_on",
         "worked_on",
+        "planted_on",
+        "harvested_on",
     }:
         parsed = parse_relative_date(text, today) or parse_day_only(text, today)
         return parsed.isoformat() if parsed else None
-    if field in {"avg_weight_kg", "amount"}:
-        return parse_decimal_answer(text)
+    if field in {"avg_weight_kg", "amount", "area_ha"}:
+        cleaned = (
+            text.lower().replace("hectares", "").replace("hectare", "").replace("ha", "").strip()
+        )
+        return parse_decimal_answer(cleaned or text)
     if field == "heads_weighed":
         return parse_int_answer(text)
     if field == "paid":
@@ -659,9 +734,20 @@ def _parse_field(field: str, text: str, today: date):
         if is_no(text):
             return False
         return None
-    if field in {"product", "category", "kind", "work_kind", "pasture_name"}:
+    if field in {
+        "product",
+        "category",
+        "kind",
+        "work_kind",
+        "pasture_name",
+        "crop",
+        "plot_name",
+        "variety",
+    }:
         value = text.strip()
-        if field in {"kind", "work_kind", "pasture_name"} and (is_yes(value) or is_no(value)):
+        if field in {"kind", "work_kind", "pasture_name", "crop", "plot_name"} and (
+            is_yes(value) or is_no(value)
+        ):
             return None
         if field == "work_kind":
             return _normalize_pasture_kind(value)
@@ -696,14 +782,23 @@ def _save_draft(conversation, user, inbound) -> str:
     missing = _missing_fields(intent, fields, draft.get("uncertain") or [])
     lot = _lot_by_code(user, fields.get("lot_code"))
     pasture = _pasture_by_name(user, fields.get("pasture_name")) if intent == "pasture" else None
+    plot = (
+        _plot_by_name(user, fields.get("plot_name")) if intent in {"planting", "harvest"} else None
+    )
     if intent == "pasture":
         lot_required = fields.get("work_kind") in PASTURE_LOT_KINDS
+    elif intent in {"planting", "harvest"}:
+        lot_required = False
     else:
         lot_required = intent != "expense" or bool(fields.get("lot_code"))
     pasture_missing = intent == "pasture" and (pasture is None or pasture.farm_id != user.farm_id)
+    plot_missing = intent in {"planting", "harvest"} and (
+        plot is None or plot.farm_id != user.farm_id
+    )
     if (
         missing
         or pasture_missing
+        or plot_missing
         or (lot_required and (lot is None or lot.farm_id != user.farm_id))
     ):
         inbound.status = InboundMessage.Status.NEEDS_INFO
@@ -745,6 +840,24 @@ def _save_draft(conversation, user, inbound) -> str:
                     lot=lot if lot_required or lot else None,
                     kind=fields["work_kind"],
                     worked_on=date.fromisoformat(fields["worked_on"]),
+                    source_message=source,
+                )
+            elif intent == "planting":
+                Planting.objects.create(
+                    farm=user.farm,
+                    plot=plot,
+                    crop=fields["crop"],
+                    area_ha=Decimal(str(fields["area_ha"])),
+                    planted_on=date.fromisoformat(fields["planted_on"]),
+                    variety=fields.get("variety") or "",
+                    source_message=source,
+                )
+            elif intent == "harvest":
+                Harvest.objects.create(
+                    farm=user.farm,
+                    plot=plot,
+                    crop=fields["crop"],
+                    harvested_on=date.fromisoformat(fields["harvested_on"]),
                     source_message=source,
                 )
             elif intent == "expense":
