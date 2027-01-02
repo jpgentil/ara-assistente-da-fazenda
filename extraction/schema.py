@@ -1,31 +1,13 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 from assistant.http import ProviderUnavailable
+from assistant.records import FIELD_KINDS, RECORDS, UNKNOWN_INTENT, Kind
 
-INTENTS = {"weighing", "vaccination", "expense", "unknown"}
 CONFIDENCE = {"high", "low"}
-
-FIELD_NAMES = {
-    "lot_code",
-    "weighed_on",
-    "avg_weight_kg",
-    "heads_weighed",
-    "product",
-    "applied_on",
-    "next_dose_on",
-    "category",
-    "amount",
-    "spent_on",
-    "due_on",
-    "paid",
-}
-
-DATE_FIELDS = {"weighed_on", "applied_on", "next_dose_on", "spent_on", "due_on"}
-EXPECTED_DATE_FIELDS = {"next_dose_on", "due_on"}
-DECIMAL_FIELDS = {"avg_weight_kg", "amount"}
-INT_FIELDS = {"lot_code", "heads_weighed"}
 
 
 class ExtractionError(Exception):
@@ -38,7 +20,7 @@ class ExtractionUnavailable(ExtractionError, ProviderUnavailable):
 
 @dataclass
 class Extraction:
-    intent: str = "unknown"
+    intent: str = UNKNOWN_INTENT
     confidence: str = "low"
     fields: dict = field(default_factory=dict)
     missing: list = field(default_factory=list)
@@ -54,21 +36,16 @@ class Extraction:
         }
 
 
-def _parse_date(value):
-    if value in (None, ""):
-        return None
+def _parse_date(value: Any) -> str:
     if isinstance(value, date):
         return value.isoformat()
-    text = str(value).strip()
     try:
-        return date.fromisoformat(text).isoformat()
+        return date.fromisoformat(str(value).strip()).isoformat()
     except ValueError as exc:
         raise ExtractionError(f"invalid date: {value}") from exc
 
 
-def _parse_decimal(value):
-    if value in (None, ""):
-        return None
+def _parse_decimal(value: Any) -> str:
     try:
         number = Decimal(str(value).replace(",", "."))
     except (InvalidOperation, ValueError) as exc:
@@ -78,9 +55,7 @@ def _parse_decimal(value):
     return format(number, "f")
 
 
-def _parse_int(value):
-    if value in (None, ""):
-        return None
+def _parse_int(value: Any) -> int:
     try:
         number = int(value)
     except (TypeError, ValueError) as exc:
@@ -90,16 +65,47 @@ def _parse_int(value):
     return number
 
 
-def _is_future_event(key: str, value: str | None, today: date) -> bool:
-    return key not in EXPECTED_DATE_FIELDS and bool(value) and date.fromisoformat(value) > today
+def _parse_yes_no(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    flag = str(value).strip().lower()
+    if flag in {"true", "sim", "1"}:
+        return True
+    if flag in {"false", "nao", "não", "0"}:
+        return False
+    raise ExtractionError("invalid paid flag")
+
+
+READERS: dict[Kind, Callable[[Any], Any]] = {
+    Kind.LOT: _parse_int,
+    Kind.PAST_DATE: _parse_date,
+    Kind.EXPECTED_DATE: _parse_date,
+    Kind.DECIMAL: _parse_decimal,
+    Kind.COUNT: _parse_int,
+    Kind.TEXT: lambda value: str(value).strip(),
+    Kind.YES_NO: _parse_yes_no,
+}
+
+
+def _read_fields(raw_fields: dict, today: date | None) -> dict[str, Any]:
+    fields = {}
+    for name, value in raw_fields.items():
+        kind = FIELD_KINDS.get(name)
+        if kind is None or value in (None, ""):
+            continue
+        parsed = READERS[kind](value)
+        not_yet = kind is Kind.PAST_DATE and today and date.fromisoformat(parsed) > today
+        if parsed != "" and not not_yet:
+            fields[name] = parsed
+    return fields
 
 
 def validate_extraction(payload: dict, today: date | None = None) -> Extraction:
     if not isinstance(payload, dict):
         raise ExtractionError("extraction must be an object")
 
-    intent = str(payload.get("intent") or "unknown")
-    if intent not in INTENTS:
+    intent = str(payload.get("intent") or UNKNOWN_INTENT)
+    if intent != UNKNOWN_INTENT and intent not in RECORDS:
         raise ExtractionError("invalid intent")
 
     confidence = str(payload.get("confidence") or "low")
@@ -110,32 +116,6 @@ def validate_extraction(payload: dict, today: date | None = None) -> Extraction:
     if not isinstance(raw_fields, dict):
         raise ExtractionError("fields must be an object")
 
-    fields = {}
-    for key, value in raw_fields.items():
-        if key not in FIELD_NAMES or value in (None, ""):
-            continue
-        if key in DATE_FIELDS:
-            parsed = _parse_date(value)
-            if today is None or not _is_future_event(key, parsed, today):
-                fields[key] = parsed
-        elif key in DECIMAL_FIELDS:
-            fields[key] = _parse_decimal(value)
-        elif key in INT_FIELDS:
-            fields[key] = _parse_int(value)
-        elif key == "paid":
-            if isinstance(value, bool):
-                fields[key] = value
-            elif str(value).strip().lower() in {"true", "sim", "1"}:
-                fields[key] = True
-            elif str(value).strip().lower() in {"false", "nao", "não", "0"}:
-                fields[key] = False
-            else:
-                raise ExtractionError("invalid paid flag")
-        else:
-            text = str(value).strip()
-            if text:
-                fields[key] = text
-
     missing = payload.get("missing") or []
     uncertain = payload.get("uncertain") or []
     if not isinstance(missing, list) or not isinstance(uncertain, list):
@@ -144,7 +124,7 @@ def validate_extraction(payload: dict, today: date | None = None) -> Extraction:
     return Extraction(
         intent=intent,
         confidence=confidence,
-        fields=fields,
+        fields=_read_fields(raw_fields, today),
         missing=[str(item) for item in missing],
         uncertain=[str(item) for item in uncertain],
     )

@@ -5,6 +5,7 @@ from django.db import IntegrityError, OperationalError, transaction
 from herd.models import Farm, FarmUser
 
 RETRYABLE_SQLSTATES = frozenset({"40001", "40P01", "55P03"})
+MAX_ATTEMPTS = 8
 RETRYABLE_MARKERS = (
     "database is locked",
     "database table is locked",
@@ -50,8 +51,7 @@ def assign_role_for_new_membership(user: FarmUser) -> None:
 
 def save_new_membership(user: FarmUser, *args, **kwargs) -> None:
     auto_role = not user.role
-    last_error = None
-    for attempt in range(8):
+    for attempt in range(MAX_ATTEMPTS):
         if auto_role:
             user.role = ""
         try:
@@ -69,8 +69,6 @@ def save_new_membership(user: FarmUser, *args, **kwargs) -> None:
                     super(FarmUser, user).save(*args, **kwargs)
             return
         except OperationalError as exc:
-            if not is_retryable_operational_error(exc):
+            if not is_retryable_operational_error(exc) or attempt == MAX_ATTEMPTS - 1:
                 raise
-            last_error = exc
             time.sleep(0.05 * (attempt + 1))
-    raise last_error

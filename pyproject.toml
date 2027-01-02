@@ -4,10 +4,12 @@ line-length = 100
 extend-exclude = ["herd/migrations", "messaging/migrations"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "W", "B", "UP", "SIM"]
+select = ["E", "F", "I", "W", "B", "UP", "SIM", "C901", "PLR0912", "BLE", "DJ", "DTZ"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/migrations/*.py" = ["E501"]
+"scripts/automerge_gate.py" = ["C901"]
+"scripts/check_no_comments.py" = ["C901"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -16,3 +18,14 @@ indent-style = "space"
 [tool.bandit]
 exclude_dirs = ["tests", ".venv", "venv"]
 skips = ["B310"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["assistant", "extraction"]
+plugins = ["mypy_django_plugin.main"]
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[tool.django-stubs]
+django_settings_module = "config.settings"

@@ -17,6 +17,7 @@ export TRANSCRIPTION_PROVIDER="${TRANSCRIPTION_PROVIDER:-fake}"
 
 "${PYTHON}" -m ruff check .
 "${PYTHON}" -m ruff format --check .
+"${PYTHON}" -m mypy
 "${PYTHON}" -m bandit -c pyproject.toml -q -r assistant config extraction herd messaging simulator transcription manage.py scripts
 "${PYTHON}" -m pip_audit -r requirements.txt
 "${PYTHON}" manage.py check

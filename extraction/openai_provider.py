@@ -6,6 +6,7 @@ from datetime import date
 from django.conf import settings
 
 from assistant.http import urlopen_https
+from assistant.records import FIELD_KINDS, RECORDS, UNKNOWN_INTENT
 from extraction.base import Extractor
 from extraction.schema import (
     Extraction,
@@ -14,17 +15,17 @@ from extraction.schema import (
     validate_extraction,
 )
 
-SYSTEM_PROMPT = """Você extrai dados de mensagens de fazendeiros.
+INTENT_OPTIONS = " | ".join(f'"{intent}"' for intent in (*RECORDS, UNKNOWN_INTENT))
+SYSTEM_PROMPT = f"""Você extrai dados de mensagens de fazendeiros.
 Responda só com JSON neste formato:
-{
-  "intent": "weighing" | "vaccination" | "expense" | "unknown",
+{{
+  "intent": {INTENT_OPTIONS},
   "confidence": "high" | "low",
-  "fields": {},
+  "fields": {{}},
   "missing": [],
   "uncertain": []
-}
-Campos permitidos: lot_code, weighed_on, avg_weight_kg, heads_weighed,
-product, applied_on, next_dose_on, category, amount, spent_on, due_on, paid.
+}}
+Campos permitidos: {", ".join(FIELD_KINDS)}.
 Datas em YYYY-MM-DD. Não invente valor, data, lote, peso, produto ou quantidade.
 Se um dado não estiver na mensagem, omita o campo.
 Na despesa, o lote é opcional. Se a mensagem não citar lote, omita lot_code.

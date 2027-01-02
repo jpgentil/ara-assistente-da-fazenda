@@ -41,6 +41,9 @@ class FarmUser(models.Model):
             ),
         ]
 
+    def __str__(self):
+        return f"{self.name} ({self.phone})"
+
     def save(self, *args, **kwargs):
         if self._state.adding:
             from herd.membership import save_new_membership
@@ -48,9 +51,6 @@ class FarmUser(models.Model):
             save_new_membership(self, *args, **kwargs)
             return
         super().save(*args, **kwargs)
-
-    def __str__(self):
-        return f"{self.name} ({self.phone})"
 
 
 class FarmPhoneSession(models.Model):
@@ -190,11 +190,11 @@ class Expense(models.Model):
         target = self.lot if self.lot_id else self.farm
         return f"{self.category} {self.amount} — {target}"
 
-    def clean(self):
-        super().clean()
-        if self.lot_id and self.farm_id and self.lot.farm_id != self.farm_id:
-            raise ValidationError({"lot": "Este lote não é desta fazenda."})
-
     def save(self, *args, **kwargs):
         self.full_clean()
         super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        if self.lot and self.farm_id and self.lot.farm_id != self.farm_id:
+            raise ValidationError({"lot": "Este lote não é desta fazenda."})

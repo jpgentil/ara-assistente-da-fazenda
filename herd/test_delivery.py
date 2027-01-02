@@ -162,10 +162,10 @@ class WhatsAppBatchTests(TestCase):
 
         real = service._advance
 
-        def flaky(conversation, user, inbound, text, today, calls):
-            if text == "quebra":
+        def flaky(turn):
+            if turn.text == "quebra":
                 raise RuntimeError("down")
-            return real(conversation, user, inbound, text, today, calls)
+            return real(turn)
 
         with patch("assistant.service._advance", side_effect=flaky):
             response = self.post()

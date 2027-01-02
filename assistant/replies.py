@@ -81,23 +81,23 @@ def _leftover_expenses(count: int) -> str:
     return f"Ficaram de fora {count} despesas."
 
 
-def expense_list(rows, total, scope=()) -> str:
-    if not rows and scope:
+def expense_list(rows, count: int, total, scope=()) -> str:
+    if not count and scope:
         return f"Não achei despesas{_scope_suffix(scope)}."
-    if not rows:
+    if not count:
         return "Não há despesas nesta fazenda."
     header = f"Despesas desta fazenda{_scope_suffix(scope)}:"
     footer = f"Total: {format_money(total)}."
-    shown = []
+    shown: list[str] = []
     for index, (category, amount) in enumerate(rows):
         line = f"{category}, {format_money(amount)}"
-        leftover = len(rows) - index - 1
+        leftover = count - index - 1
         extra = [_leftover_expenses(leftover)] if leftover else []
         candidate = "\n".join([header, *shown, line, *extra, footer])
         if len(candidate) > 4096:
             break
         shown.append(line)
-    leftover = len(rows) - len(shown)
+    leftover = count - len(shown)
     parts = [header, *shown]
     if leftover:
         parts.append(_leftover_expenses(leftover))
@@ -152,71 +152,20 @@ def ask_again(prompt: str) -> str:
     return f"Não entendi. {prompt}"
 
 
-def saved(intent: str) -> str:
-    labels = {
-        "weighing": "Salvei a pesagem.",
-        "vaccination": "Salvei a vacina.",
-        "expense": "Salvei a despesa.",
-    }
-    return labels.get(intent, "Salvei o registro.")
-
-
 def lot_missing_on_farm() -> str:
     return "Não achei esse lote nesta fazenda. De qual lote?"
 
 
-PROMPTS = {
-    "lot_code": "De qual lote?",
-    "lot_or_general": "De qual lote é, ou é despesa geral da fazenda?",
-    "lot_confirm": "Foi no {lot_name}?",
-    "weighed_on": "Qual foi a data da pesagem?",
-    "avg_weight_kg": "Qual foi o peso médio?",
-    "heads_weighed": "Quantas cabeças você pesou?",
-    "product": "Qual foi a vacina?",
-    "applied_on": "Qual foi a data da vacina?",
-    "next_dose_on": "Qual a data do reforço?",
-    "category": "Qual foi a despesa?",
-    "amount": "Qual foi o valor?",
-    "spent_on": "Qual foi a data da compra?",
-    "paid": "Essa conta já foi paga? Responda sim ou não.",
-    "due_on": "Qual o vencimento?",
-}
+def ask_lot_or_general() -> str:
+    return "De qual lote é, ou é despesa geral da fazenda?"
 
 
-def prompt_for(field: str, lot_name: str = "") -> str:
-    template = PROMPTS[field]
-    return template.format(lot_name=lot_name)
+def ask_lot_confirm(lot_name: str) -> str:
+    return f"Foi no {lot_name}?"
 
 
-def confirmation(draft: dict, lot_name: str) -> str:
-    intent = draft.get("intent")
-    fields = draft.get("fields") or {}
-    if intent == "weighing":
-        body = (
-            f"pesagem do {lot_name}, {format_date(fields['weighed_on'])}, "
-            f"média {format_kg(fields['avg_weight_kg'])}, "
-            f"{fields['heads_weighed']} cabeças"
-        )
-    elif intent == "vaccination":
-        body = (
-            f"vacina do {lot_name}, {fields['product']}, "
-            f"aplicada em {format_date(fields['applied_on'])}, "
-            f"reforço em {format_date(fields['next_dose_on'])}"
-        )
-    elif intent == "expense":
-        paid = "já paga" if fields.get("paid") else "ainda não paga"
-        due = ""
-        if fields.get("due_on"):
-            due = f", vence em {format_date(fields['due_on'])}"
-        target = f"despesa do {lot_name}" if lot_name else "despesa geral da fazenda"
-        body = (
-            f"{target}, {fields['category']}, "
-            f"{format_money(fields['amount'])}, "
-            f"{format_date(fields['spent_on'])}{due}, {paid}"
-        )
-    else:
-        body = "o registro"
-    return f"Entendi: {body}. Confirma? Responda sim ou não."
+def confirmation(description: str) -> str:
+    return f"Entendi: {description}. Confirma? Responda sim ou não."
 
 
 APPROX_RE = re.compile(
