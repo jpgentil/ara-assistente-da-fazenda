@@ -1,10 +1,14 @@
+import os
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from unittest.mock import patch
 
+from django.conf import settings
 from django.core.management import call_command
-from django.db import IntegrityError, OperationalError, connection, transaction
+from django.db import IntegrityError, OperationalError, connection, connections, transaction
 from django.db.models import Model
 from django.test import TestCase, TransactionTestCase
 
@@ -204,6 +208,33 @@ class FarmMembershipRetryTests(TestCase):
 
 
 class FarmMembershipRaceTests(TransactionTestCase):
+    def setUp(self):
+        self._sqlite_race_path = None
+        self._sqlite_memory_name = None
+        if connection.vendor != "sqlite":
+            return
+        descriptor, path = tempfile.mkstemp(suffix=".sqlite3")
+        os.close(descriptor)
+        self._sqlite_race_path = path
+        self._sqlite_memory_name = connection.settings_dict["NAME"]
+        self._point_sqlite_at(f"file:{self._sqlite_race_path}")
+        call_command("migrate", verbosity=0, interactive=False)
+
+    def tearDown(self):
+        if self._sqlite_race_path is None:
+            return
+        self._point_sqlite_at(self._sqlite_memory_name)
+        Path(self._sqlite_race_path).unlink(missing_ok=True)
+
+    def _point_sqlite_at(self, name):
+        if connection.connection is not None:
+            connection.connection.close()
+            connection.connection = None
+        connection.close()
+        connection.settings_dict["NAME"] = name
+        connections.databases["default"]["NAME"] = name
+        settings.DATABASES["default"]["NAME"] = name
+
     def test_two_simultaneous_first_users_do_not_both_become_owner(self):
         farm = Farm.objects.create(name="Fazenda Corrida")
 
