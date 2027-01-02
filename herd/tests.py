@@ -50,6 +50,38 @@ class Phase1AssistantTests(TestCase):
         self.assertEqual(weighing.avg_weight_kg, Decimal("412"))
         self.assertEqual(weighing.heads_weighed, 50)
 
+    def test_ambiguous_heads_are_asked_again_and_not_saved(self):
+        send("Pesei o lote 1 hoje, deu média de 412 quilos", "ah-1")
+        for index, answer in enumerate(
+            ("uns 30, 2 morreram", "30 e 2", "12,5", "uns 30", "mais ou menos 30"),
+            start=2,
+        ):
+            reply = send(answer, f"ah-{index}")
+            self.assertIn("Quantas cabeças", reply)
+            self.assertNotIn("302", reply)
+            self.assertNotIn("125", reply)
+            self.assertEqual(Weighing.objects.count(), 0)
+            send("sim", f"ah-sim-{index}")
+            self.assertEqual(Weighing.objects.count(), 0)
+
+        reply = send("1.200", "ah-ok")
+        self.assertIn("1200 cabeças", reply)
+        self.assertEqual(Weighing.objects.count(), 0)
+        reply = send("sim", "ah-save")
+        self.assertEqual(reply, "Salvei a pesagem.")
+        self.assertEqual(Weighing.objects.get().heads_weighed, 1200)
+
+    def test_ambiguous_amount_is_asked_again_and_not_saved(self):
+        send("Comprei 20 sacos de sal, vence dia 10", "aa-1")
+        reply = send("30 e 2", "aa-2")
+        self.assertIn("valor", reply.lower())
+        self.assertNotIn("3.000", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+        send("hoje", "aa-3")
+        send("não", "aa-4")
+        send("sim", "aa-5")
+        self.assertEqual(Expense.objects.count(), 0)
+
     def test_expense_example_asks_missing_fields_then_saves(self):
         reply = send("Comprei 20 sacos de sal, 1.900 reais, vence dia 10", "e-1")
         self.assertIn("data da compra", reply)
