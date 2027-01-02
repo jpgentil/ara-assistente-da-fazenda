@@ -61,7 +61,7 @@ python manage.py test tests.dynamic
 
 `tests.unit` cobre funções isoladas: datas, JSON da extração, respostas, adaptadores e regras de campos faltando.
 
-`tests.golden` confere a tabela `tests/golden/expense_questions.json`: perguntas de fazendeiro e a resposta certa. Se a pergunta traz um filtro que o assistente não entende, ele não pode mostrar um total. Cada erro que escapar vira uma linha nova nessa tabela.
+`tests.golden` confere a tabela `tests/golden/expense_questions.json`: perguntas de fazendeiro e a resposta certa. Se a pergunta traz um filtro que o assistente não entende, ele não pode mostrar um total. Cada erro que escapar vira uma linha nova nessa tabela. A tabela `tests/golden/records.json` faz o mesmo para os registros: a confirmação precisa repetir a data e o número que o fazendeiro disse.
 
 `tests.dynamic` sobe o servidor e conversa por HTTP com o webhook, o simulador e o endpoint do WhatsApp. Os testes de `herd` seguem os três exemplos da Fase 1 dentro do Django.
 

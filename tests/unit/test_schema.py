@@ -1,3 +1,5 @@
+from datetime import date
+
 from django.test import SimpleTestCase
 
 from extraction.schema import ExtractionError, validate_extraction
@@ -53,3 +55,11 @@ class ExtractionSchemaTests(SimpleTestCase):
         self.assertEqual(extraction.fields, {"amount": "1900"})
         self.assertNotIn("lot_code", extraction.fields)
         self.assertNotIn("spent_on", extraction.fields)
+
+    def test_event_in_the_future_is_dropped_but_due_date_stays(self):
+        fields = {"spent_on": "2027-12-31", "due_on": "2027-02-10", "amount": 300}
+        extraction = validate_extraction(
+            {"intent": "expense", "confidence": "high", "fields": fields}, date(2027, 1, 2)
+        )
+        self.assertNotIn("spent_on", extraction.fields)
+        self.assertEqual(extraction.fields["due_on"], "2027-02-10")

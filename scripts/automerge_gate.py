@@ -11,6 +11,7 @@ AUTOMERGE_LABEL = "automerge"
 CRITICAL_LABEL = "critico"
 REQUIRED_CHECKS = ("Check", "Analyze", "Critical", "CodeQL")
 REQUIRED_BASE = "main"
+MAIN_WORKFLOWS = ("ci.yml", "codeql.yml")
 NOTICE = (
     "Este pull request altera caminhos protegidos pelo CODEOWNERS. "
     "O label automerge foi removido. Precisa da revisão do João Paulo antes do merge."
@@ -244,6 +245,15 @@ def squash_merge(repo: str, number: str, sha: str) -> bool:
     return bool(payload.get("merged"))
 
 
+def run_main_checks(repo: str) -> None:
+    for workflow in MAIN_WORKFLOWS:
+        request_json(
+            "POST",
+            f"{API}/repos/{repo}/actions/workflows/{workflow}/dispatches",
+            {"ref": REQUIRED_BASE},
+        )
+
+
 def resolve_pr_number() -> str:
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
     event_path = os.environ.get("GITHUB_EVENT_PATH", "")
@@ -330,6 +340,7 @@ def main() -> None:
         return
     if squash_merge(repo, number, head_sha):
         print("Squash merged.")
+        run_main_checks(repo)
         return
     print("Pull request is not mergeable yet.")
 

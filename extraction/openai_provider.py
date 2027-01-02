@@ -28,6 +28,8 @@ Numa correção que cita lote negado e lote novo, como "não é do lote 1, é do
 lot_code é o lote afirmado, nunca o lote negado.
 Se a correção negar um lote e não afirmar outro, sem lote afirmado, omita lot_code.
 hoje e ontem podem ser resolvidos com a data informada.
+Pesagem, vacina aplicada e compra já aconteceram: "31/12" sem ano é o 31/12 mais recente,
+nunca uma data depois de hoje.
 "vence dia 10" é o próximo dia 10 a partir de hoje, inclusive hoje.
 "daqui a 30 dias" só vira next_dose_on se a data da aplicação estiver clara.
 """
@@ -77,4 +79,4 @@ class OpenAIExtractor(Extractor):
             json.JSONDecodeError,
         ) as exc:
             raise ExtractionError("extraction request failed") from exc
-        return validate_extraction(parsed)
+        return validate_extraction(parsed, today)
