@@ -22,9 +22,9 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | No comments or explanatory docstrings in code, templates, YAML, TOML, shell, JS, or CSS | `scripts/check_no_comments.py` |
 | Sensitive paths need review from `@jpgentil` | `.github/CODEOWNERS` plus branch protection `Require review from Code Owners` |
 | Review automation comments every PR and adds `automerge` only when the diff misses CODEOWNERS paths | `docs/automacao-desenvolvimento.md` |
-| Auto-merge only with label `automerge`, never on forks, never on CODEOWNERS paths, and only into `main`; the Gate checks out `main` and never runs pull request code | `.github/workflows/automerge.yml` and `scripts/automerge_gate.py` |
+| Auto-merge only with label `automerge`, never on forks, never on CODEOWNERS paths, and only into `main`; the Gate runs after CI, CodeQL, and Critical finish, checks out `main`, and never runs pull request code | `.github/workflows/automerge.yml` and `scripts/automerge_gate.py` |
 | A pull request with the `critico` label fails `Critical` and never auto-merges | `.github/workflows/critical-gate.yml` and `scripts/automerge_gate.py` |
-| When `Check` and `Analyze` are green, squash-merge the current head; while they are pending, enable native auto-merge | `scripts/automerge_gate.py` |
+| Auto-merge only when `Check`, `Analyze`, `Critical`, and `CodeQL` all exist and succeed on the current head and no other check failed or is running; never enable native auto-merge | `scripts/automerge_gate.py` |
 | Do not push to `main` | Repository process; this file does not grant merge rights |
 | Strip comments before finishing | `.cursor/skills/no-comments/SKILL.md` and `.cursor/skills/comment-sicko/SKILL.md` |
 | Turn a repeated mistake into a check | `.cursor/skills/correct/SKILL.md` |

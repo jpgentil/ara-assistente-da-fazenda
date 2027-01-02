@@ -1,7 +1,7 @@
 # Automação de desenvolvimento
 
 Use este texto numa automação do Grok Build ligada ao repositório no GitHub.
-O CI já roda os testes. A automação revisa o pull request, comenta e, só em PR de baixo risco, adiciona o label `automerge`. Ela não faz o merge. O workflow Automerge faz checkout só da `main`, lê o pull request pela API e mescla com squash quando `Check` e `Analyze` já passaram, ou liga o auto-merge do GitHub enquanto esses checks ainda estão pendentes.
+O CI já roda os testes. A automação revisa o pull request, comenta e, só em PR de baixo risco, adiciona o label `automerge`. Ela não faz o merge. O workflow Automerge roda quando CI, CodeQL ou Critical terminam, faz checkout só da `main`, lê o pull request pela API e mescla com squash só quando `Check`, `Analyze`, `Critical` e `CodeQL` existem e passaram no head atual. Se algum falta, falhou ou ainda roda, ele não mescla.
 
 ## Configuração
 
@@ -46,7 +46,7 @@ Quando um pull request for aberto ou receber commits:
 7. Classifique o risco pelo diff:
    - baixo risco: o PR não toca nenhum caminho do .github/CODEOWNERS, o CI passou e a revisão não achou problema
    - caminho sensível: o PR toca qualquer caminho do .github/CODEOWNERS
-8. Em PR de baixo risco, adicione o label `automerge`. Se `Check` e `Analyze` já passaram, o workflow Automerge faz o squash merge do head atual. Se ainda estão pendentes, ele liga o auto-merge do GitHub.
+8. Em PR de baixo risco, adicione o label `automerge`. O workflow Automerge mescla o head atual quando todos os checks passarem. Não ligue o auto-merge do GitHub.
 9. Em PR que toca caminho sensível, não adicione o label `automerge`. Se o label já estiver lá, remova. Diga no comentário que o pull request espera a revisão do João Paulo.
 10. Não faça merge, não publique e não altere a branch principal.
 11. Não implemente a próxima fase a menos que o pull request peça isso.
@@ -85,6 +85,6 @@ Você corrige erros críticos do assistente de WhatsApp para fazendeiros de Rora
 ## O que esta automação não faz
 
 - Não substitui o GitHub Actions. O workflow continua sendo quem marca o check.
-- Não mescla o pull request. Quem mescla é o workflow Automerge, e só com `Check` e `Analyze` verdes.
+- Não mescla o pull request. Quem mescla é o workflow Automerge, e só com todos os checks verdes.
 - Não cria conta na Meta, não envia WhatsApp e não usa chave de IA.
 - Não gasta uso se ficar desligada. Cada execução da automação cria um agente e gasta uso.

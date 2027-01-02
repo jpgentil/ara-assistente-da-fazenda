@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 
 AUTOMERGE_LABEL = "automerge"
 CRITICAL_LABEL = "critico"
-REQUIRED_CHECKS = ("Check", "Analyze")
+REQUIRED_CHECKS = ("Check", "Analyze", "Critical", "CodeQL")
 REQUIRED_BASE = "main"
 NOTICE = (
     "Este pull request altera caminhos protegidos pelo CODEOWNERS. "
@@ -153,7 +153,12 @@ def pr_payload(repo: str, number: str) -> dict:
 
 def changed_files(repo: str, number: str) -> list[str]:
     files = paginate(f"{API}/repos/{repo}/pulls/{number}/files?per_page=100")
-    return [item["filename"] for item in files]
+    paths = []
+    for item in files:
+        paths.append(item["filename"])
+        if item.get("previous_filename"):
+            paths.append(item["previous_filename"])
+    return paths
 
 
 def label_names(pr: dict) -> set[str]:
@@ -207,45 +212,22 @@ def latest_check_runs(runs: list[dict]) -> dict[str, dict]:
     return latest
 
 
-def required_check_state(runs: list[dict]) -> str:
-    pending = False
-    failed = False
-    for name in REQUIRED_CHECKS:
-        matching = [run for run in runs if run.get("name") == name]
-        if not matching or any(run.get("status") != "completed" for run in matching):
-            pending = True
-            continue
-        latest = latest_check_runs(matching)[name]
-        if latest.get("conclusion") != "success":
-            failed = True
-    if failed:
-        return "failed"
-    if pending:
+def check_state(runs: list[dict]) -> str:
+    latest = latest_check_runs(runs)
+    conclusions = {name: run.get("conclusion") for name, run in latest.items()}
+    for name, conclusion in conclusions.items():
+        accepted = {"success"} if name in REQUIRED_CHECKS else {"success", "neutral", "skipped"}
+        if conclusion is not None and conclusion not in accepted:
+            return "failed"
+    if any(name not in latest for name in REQUIRED_CHECKS):
+        return "pending"
+    if any(run.get("status") != "completed" for run in runs):
         return "pending"
     return "success"
 
 
 def check_runs(repo: str, sha: str) -> list[dict]:
     return paginate(f"{API}/repos/{repo}/commits/{sha}/check-runs?per_page=100")
-
-
-def enable_squash_automerge(node_id: str) -> bool:
-    payload = graphql(
-        """
-        mutation($id: ID!) {
-          enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH}) {
-            clientMutationId
-          }
-        }
-        """,
-        {"id": node_id},
-        allow_errors=True,
-    )
-    if payload.get("errors"):
-        print("Native auto-merge is not available yet.")
-        print(payload["errors"])
-        return False
-    return True
 
 
 def squash_merge(repo: str, number: str, sha: str) -> bool:
@@ -269,8 +251,6 @@ def resolve_pr_number() -> str:
         fail("GITHUB_EVENT_PATH is missing.")
     with open(event_path, encoding="utf-8") as handle:
         event = json.load(handle)
-    if event_name in {"pull_request", "pull_request_target"}:
-        return str(event["pull_request"]["number"])
     if event_name == "workflow_run":
         pulls = event.get("workflow_run", {}).get("pull_requests") or []
         if not pulls:
@@ -326,15 +306,12 @@ def main() -> None:
             print(path)
         return
 
-    state = required_check_state(check_runs(repo, head_sha))
+    state = check_state(check_runs(repo, head_sha))
     if state == "failed":
-        print("Required checks Check and Analyze did not succeed. Not merging.")
+        print("A check did not succeed. Not merging.")
         return
     if state == "pending":
-        if enable_squash_automerge(pr["node_id"]):
-            print("Required checks are still pending. Squash auto-merge enabled.")
-        else:
-            print("Required checks are still pending. Waiting for the next run.")
+        print("A check is missing or still running. Waiting for the next run.")
         return
 
     current = pr_payload(repo, number)
@@ -345,8 +322,8 @@ def main() -> None:
     if current["head"]["sha"] != head_sha:
         print("Head SHA changed before merge. Waiting for the next run.")
         return
-    if required_check_state(check_runs(repo, head_sha)) != "success":
-        print("Required checks changed before merge. Waiting for the next run.")
+    if check_state(check_runs(repo, head_sha)) != "success":
+        print("Checks changed before merge. Waiting for the next run.")
         return
     if current.get("mergeable") is not True:
         print("Pull request is not mergeable yet.")
