@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-INTENTS = {"weighing", "vaccination", "expense", "unknown"}
+INTENTS = {"weighing", "vaccination", "handling", "expense", "unknown"}
 CONFIDENCE = {"high", "low"}
 
 FIELD_NAMES = {
@@ -13,6 +13,8 @@ FIELD_NAMES = {
     "product",
     "applied_on",
     "next_dose_on",
+    "kind",
+    "done_on",
     "category",
     "amount",
     "spent_on",
@@ -20,7 +22,7 @@ FIELD_NAMES = {
     "paid",
 }
 
-DATE_FIELDS = {"weighed_on", "applied_on", "next_dose_on", "spent_on", "due_on"}
+DATE_FIELDS = {"weighed_on", "applied_on", "next_dose_on", "done_on", "spent_on", "due_on"}
 DECIMAL_FIELDS = {"avg_weight_kg", "amount"}
 INT_FIELDS = {"lot_code", "heads_weighed"}
 
@@ -71,14 +73,14 @@ def _parse_decimal(value):
     return format(number, "f")
 
 
-def _parse_int(value):
+def _parse_int(value, allow_zero=False):
     if value in (None, ""):
         return None
     try:
         number = int(value)
     except (TypeError, ValueError) as exc:
         raise ExtractionError(f"invalid integer: {value}") from exc
-    if number <= 0:
+    if number < 0 or (number == 0 and not allow_zero):
         raise ExtractionError(f"integer must be positive: {value}")
     return number
 
@@ -108,7 +110,7 @@ def validate_extraction(payload: dict) -> Extraction:
         elif key in DECIMAL_FIELDS:
             fields[key] = _parse_decimal(value)
         elif key in INT_FIELDS:
-            fields[key] = _parse_int(value)
+            fields[key] = _parse_int(value, allow_zero=(key == "lot_code"))
         elif key == "paid":
             if isinstance(value, bool):
                 fields[key] = value

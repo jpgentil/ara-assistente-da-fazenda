@@ -2,6 +2,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
 from assistant import clock
@@ -32,13 +33,14 @@ from assistant.replies import (
     parse_int_answer,
     permission_denied,
     prompt_for,
+    save_failed,
     saved,
     unknown_phone,
 )
 from extraction.dates import parse_day_only, parse_relative_date
 from extraction.factory import get_extractor
 from extraction.schema import ExtractionError
-from herd.models import Expense, FarmPhoneSession, FarmUser, Lot, Vaccination, Weighing
+from herd.models import Expense, FarmPhoneSession, FarmUser, Handling, Lot, Vaccination, Weighing
 from herd.permissions import can_record, can_view
 from herd.phones import normalize_phone
 from messaging.models import Conversation, InboundMessage
@@ -49,7 +51,14 @@ from transcription.factory import get_transcriber
 REQUIRED = {
     "weighing": ["lot_code", "weighed_on", "avg_weight_kg", "heads_weighed"],
     "vaccination": ["lot_code", "product", "applied_on", "next_dose_on"],
+    "handling": ["lot_code", "kind", "done_on"],
     "expense": ["category", "amount", "spent_on", "paid", "due_on"],
+}
+RECORD_BY_INTENT = {
+    "weighing": Weighing,
+    "vaccination": Vaccination,
+    "handling": Handling,
+    "expense": Expense,
 }
 
 
@@ -258,6 +267,10 @@ def _lots(user: FarmUser) -> list[Lot]:
     return list(Lot.objects.filter(farm=user.farm).order_by("code"))
 
 
+def _has_lot_code(fields: dict) -> bool:
+    return fields.get("lot_code") not in (None, "")
+
+
 def _lot_by_code(user: FarmUser, code) -> Lot | None:
     if code in (None, ""):
         return None
@@ -363,7 +376,7 @@ def _handle_correction(conversation, user, inbound, text, today) -> str:
     if denied:
         return denied
 
-    conversation.source_message = inbound
+    conversation.source_message = conversation.source_message or inbound
     return _continue_draft(conversation, user, inbound, draft)
 
 
@@ -434,7 +447,25 @@ def _handle_confirmation(conversation, user, inbound, text) -> str:
     return ask_yes_or_no()
 
 
+def _normalize_draft(user, draft) -> dict:
+    draft = {
+        "intent": draft.get("intent"),
+        "fields": dict(draft.get("fields") or {}),
+        "uncertain": list(draft.get("uncertain") or []),
+    }
+    fields = draft["fields"]
+    lot = _lot_by_code(user, fields.get("lot_code"))
+    if lot is not None and lot.farm_id == user.farm_id:
+        fields["lot_code"] = lot.code
+        fields["lot_name"] = lot.name
+    else:
+        fields.pop("lot_name", None)
+    draft["fields"] = fields
+    return draft
+
+
 def _continue_draft(conversation, user, inbound, draft) -> str:
+    draft = _normalize_draft(user, draft)
     fields = dict(draft.get("fields") or {})
     intent = draft.get("intent")
     denied = _deny_unless_allowed(user, intent, conversation, inbound)
@@ -442,7 +473,7 @@ def _continue_draft(conversation, user, inbound, draft) -> str:
         return denied
 
     lot = _lot_by_code(user, fields.get("lot_code"))
-    if fields.get("lot_code") and lot is None:
+    if _has_lot_code(fields) and lot is None:
         fields.pop("lot_code", None)
         draft["fields"] = fields
         conversation.draft = draft
@@ -454,7 +485,7 @@ def _continue_draft(conversation, user, inbound, draft) -> str:
         return lot_missing_on_farm()
 
     missing = _missing_fields(intent, fields, draft.get("uncertain") or [])
-    if "lot_code" in missing and not fields.get("lot_code"):
+    if "lot_code" in missing and not _has_lot_code(fields):
         lots = _lots(user)
         conversation.draft = draft
         conversation.state = Conversation.State.COLLECTING
@@ -489,8 +520,7 @@ def _continue_draft(conversation, user, inbound, draft) -> str:
         InboundMessage.objects.filter(pk=conversation.source_message_id).update(
             status=InboundMessage.Status.AWAITING_CONFIRMATION
         )
-    lot = _lot_by_code(user, fields.get("lot_code"))
-    return confirmation(draft, lot.name if lot else "")
+    return confirmation(draft)
 
 
 def _missing_fields(intent: str, fields: dict, uncertain: list) -> list[str]:
@@ -518,7 +548,7 @@ def _denies_lot_without_affirming(text: str) -> bool:
 
 
 def _cites_lot(text: str, extraction) -> bool:
-    if extraction.fields.get("lot_code"):
+    if extraction.fields.get("lot_code") not in (None, ""):
         return True
     return bool(re.search(r"\blote\s*\d+\b", (text or "").lower()))
 
@@ -552,7 +582,7 @@ def _parse_lot_answer(text: str):
 def _parse_field(field: str, text: str, today: date):
     if field == "lot_code":
         return _parse_lot_answer(text)
-    if field in {"weighed_on", "applied_on", "spent_on", "next_dose_on", "due_on"}:
+    if field in {"weighed_on", "applied_on", "spent_on", "next_dose_on", "due_on", "done_on"}:
         parsed = parse_relative_date(text, today) or parse_day_only(text, today)
         return parsed.isoformat() if parsed else None
     if field in {"avg_weight_kg", "amount"}:
@@ -565,14 +595,20 @@ def _parse_field(field: str, text: str, today: date):
         if is_no(text):
             return False
         return None
-    if field in {"product", "category"}:
+    if field in {"product", "category", "kind"}:
         value = text.strip()
+        if field == "kind" and (is_yes(value) or is_no(value)):
+            return None
+        if field in {"product", "kind"} and len(value) > 120:
+            return None
+        if field == "category" and len(value) > 80:
+            return None
         return value or None
     return None
 
 
 def _save_draft(conversation, user, inbound) -> str:
-    draft = conversation.draft or {}
+    draft = _normalize_draft(user, conversation.draft or {})
     intent = draft.get("intent")
     denied = _deny_unless_allowed(user, intent, conversation, inbound)
     if denied:
@@ -580,12 +616,14 @@ def _save_draft(conversation, user, inbound) -> str:
     fields = draft.get("fields") or {}
     missing = _missing_fields(intent, fields, draft.get("uncertain") or [])
     lot = _lot_by_code(user, fields.get("lot_code"))
-    lot_required = intent != "expense" or bool(fields.get("lot_code"))
+    lot_required = intent != "expense" or _has_lot_code(fields)
     if missing or (lot_required and (lot is None or lot.farm_id != user.farm_id)):
         inbound.status = InboundMessage.Status.NEEDS_INFO
         return _continue_draft(conversation, user, inbound, draft)
 
     source = conversation.source_message or inbound
+    if _saved_from_source(intent, source):
+        return _mark_saved(conversation, inbound, source, intent)
     try:
         with transaction.atomic():
             if intent == "weighing":
@@ -606,6 +644,14 @@ def _save_draft(conversation, user, inbound) -> str:
                     next_dose_on=date.fromisoformat(fields["next_dose_on"]),
                     source_message=source,
                 )
+            elif intent == "handling":
+                Handling.objects.create(
+                    farm=user.farm,
+                    lot=lot,
+                    kind=fields["kind"],
+                    done_on=date.fromisoformat(fields["done_on"]),
+                    source_message=source,
+                )
             elif intent == "expense":
                 due = fields.get("due_on")
                 Expense.objects.create(
@@ -622,10 +668,27 @@ def _save_draft(conversation, user, inbound) -> str:
                 inbound.status = InboundMessage.Status.FAILED
                 return not_understood()
     except IntegrityError:
-        inbound.status = InboundMessage.Status.SAVED
-        _reset(conversation)
-        return saved(intent)
+        return _mark_saved(conversation, inbound, source, intent)
+    except ValidationError:
+        if _saved_from_source(intent, source):
+            return _mark_saved(conversation, inbound, source, intent)
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        conversation.state = Conversation.State.CORRECTING
+        conversation.pending_field = ""
+        conversation.save()
+        return save_failed()
 
+    return _mark_saved(conversation, inbound, source, intent)
+
+
+def _saved_from_source(intent, source) -> bool:
+    model = RECORD_BY_INTENT.get(intent)
+    if model is None or source is None:
+        return False
+    return model.objects.filter(source_message=source).exists()
+
+
+def _mark_saved(conversation, inbound, source, intent) -> str:
     InboundMessage.objects.filter(pk=source.pk).update(status=InboundMessage.Status.SAVED)
     inbound.status = InboundMessage.Status.SAVED
     _reset(conversation)

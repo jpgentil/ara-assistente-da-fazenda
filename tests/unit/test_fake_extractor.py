@@ -66,3 +66,36 @@ class FakeExtractorTests(SimpleTestCase):
         self.assertEqual(result.intent, "weighing")
         self.assertNotIn("lot_code", result.fields)
         self.assertEqual(result.fields["avg_weight_kg"], "400")
+
+    def test_generic_handling_does_not_invent_kind(self):
+        result = self.extract("Fiz o manejo do lote 1 hoje")
+        self.assertEqual(result.intent, "handling")
+        self.assertEqual(result.fields["lot_code"], 1)
+        self.assertEqual(result.fields["done_on"], "2026-12-30")
+        self.assertNotIn("kind", result.fields)
+        self.assertNotIn("weighed_on", result.fields)
+
+    def test_named_handling_kinds_are_extracted(self):
+        cases = (
+            ("Vermifuguei o lote 1 hoje", "vermifugação"),
+            ("Castrei o lote 1 ontem", "castração"),
+            ("Fiz a desmama do lote 1 hoje", "desmama"),
+            ("Marquei o lote 1 hoje", "marcação"),
+            ("Troquei o lote 1 de pasto hoje", "troca de pasto"),
+        )
+        for text, kind in cases:
+            result = self.extract(text)
+            self.assertEqual(result.intent, "handling", text)
+            self.assertEqual(result.fields["kind"], kind, text)
+            self.assertEqual(result.fields["lot_code"], 1, text)
+
+    def test_lot_zero_is_kept_and_not_dropped(self):
+        result = self.extract("Vermifuguei o lote 0 hoje")
+        self.assertEqual(result.intent, "handling")
+        self.assertEqual(result.fields["lot_code"], 0)
+
+    def test_handling_without_date_does_not_invent_date(self):
+        result = self.extract("Vermifuguei o lote 1")
+        self.assertEqual(result.intent, "handling")
+        self.assertEqual(result.fields["kind"], "vermifugação")
+        self.assertNotIn("done_on", result.fields)

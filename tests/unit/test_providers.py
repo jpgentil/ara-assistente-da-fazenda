@@ -122,6 +122,9 @@ class OpenAIExtractorTests(SimpleTestCase):
         self.assertIn("nunca o lote negado", prompt)
         self.assertIn("sem lote afirmado", prompt)
         self.assertIn("omita lot_code", prompt)
+        self.assertIn("handling", prompt)
+        self.assertIn("kind", prompt)
+        self.assertIn("done_on", prompt)
 
 
 class WhisperTranscriberTests(SimpleTestCase):

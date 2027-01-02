@@ -41,6 +41,10 @@ class ExtractionSchemaTests(SimpleTestCase):
             validate_extraction({"fields": {"amount": "0"}})
         with self.assertRaises(ExtractionError):
             validate_extraction({"fields": {"heads_weighed": -2}})
+        with self.assertRaises(ExtractionError):
+            validate_extraction({"fields": {"heads_weighed": 0}})
+        zero_lot = validate_extraction({"fields": {"lot_code": 0}})
+        self.assertEqual(zero_lot.fields["lot_code"], 0)
 
     def test_rejects_non_object_payload(self):
         with self.assertRaises(ExtractionError):
@@ -53,3 +57,19 @@ class ExtractionSchemaTests(SimpleTestCase):
         self.assertEqual(extraction.fields, {"amount": "1900"})
         self.assertNotIn("lot_code", extraction.fields)
         self.assertNotIn("spent_on", extraction.fields)
+
+    def test_handling_payload_keeps_kind_and_date(self):
+        extraction = validate_extraction(
+            {
+                "intent": "handling",
+                "confidence": "high",
+                "fields": {
+                    "lot_code": 1,
+                    "kind": "vermifugação",
+                    "done_on": "2026-12-30",
+                },
+            }
+        )
+        self.assertEqual(extraction.intent, "handling")
+        self.assertEqual(extraction.fields["kind"], "vermifugação")
+        self.assertEqual(extraction.fields["done_on"], "2026-12-30")
