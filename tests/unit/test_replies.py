@@ -91,6 +91,14 @@ class ReplyHelperTests(SimpleTestCase):
         self.assertIn("sim ou não", with_lot)
         self.assertIn("sim ou não", general)
 
+    def test_heads_answer_with_other_meaning_is_not_a_number(self):
+        for text in ("do lote 3", "menos de 30", "30 mil", "não sei, 30", "-30", "30%", "dia 30"):
+            with self.subTest(text=text):
+                self.assertIsNone(parse_int_answer(text))
+        for text in ("foram 30", "pesei 30 cabeças", "30 bois", "deu 30.", "30 cabeça"):
+            with self.subTest(text=text):
+                self.assertEqual(parse_int_answer(text), 30)
+
     def test_expense_list_stays_within_whatsapp_limit(self):
         rows = [(f"item-{index}", "100") for index in range(400)]
         text = expense_list(rows, "40000")

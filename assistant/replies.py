@@ -209,6 +209,34 @@ APPROX_RE = re.compile(
 NUMBER_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)*")
 THOUSANDS_RE = re.compile(r"\d{1,3}(?:\.\d{3})+")
 PLAIN_INT_RE = re.compile(r"\d+")
+HEADS_WORDS = frozenset(
+    [
+        "foi",
+        "foram",
+        "deu",
+        "pesei",
+        "pesamos",
+        "eram",
+        "são",
+        "cabeça",
+        "cabeças",
+        "cabeca",
+        "cabecas",
+        "animal",
+        "animais",
+        "boi",
+        "bois",
+        "vaca",
+        "vacas",
+        "gado",
+        "novilho",
+        "novilhos",
+        "novilha",
+        "novilhas",
+        "bezerro",
+        "bezerros",
+    ]
+)
 UNIT_RE = re.compile(r"r\$|reais|quilo?s?|kg|cabe[cç]as?")
 
 
@@ -257,6 +285,9 @@ def parse_int_answer(text: str):
         return None
     tokens = _number_tokens(lowered)
     if len(tokens) != 1:
+        return None
+    leftover = NUMBER_TOKEN_RE.sub(" ", lowered)
+    if re.search(r"[-%/]", leftover) or set(re.findall(r"\w+", leftover)) - HEADS_WORDS:
         return None
     token = tokens[0]
     if THOUSANDS_RE.fullmatch(token):
