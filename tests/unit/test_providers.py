@@ -129,6 +129,12 @@ class OpenAIExtractorTests(SimpleTestCase):
         self.assertIn("pasture_name", prompt)
         self.assertIn("work_kind", prompt)
         self.assertIn("worked_on", prompt)
+        self.assertIn("planting", prompt)
+        self.assertIn("harvest", prompt)
+        self.assertIn("plot_name", prompt)
+        self.assertIn("area_ha", prompt)
+        self.assertIn("planted_on", prompt)
+        self.assertIn("harvested_on", prompt)
 
 
 class WhisperTranscriberTests(SimpleTestCase):

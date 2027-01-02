@@ -5,7 +5,17 @@ from django.test import LiveServerTestCase, override_settings
 
 from assistant.clock import today
 from extraction.dates import next_day_of_month
-from herd.models import Expense, Farm, Handling, Pasture, PastureWork, Vaccination, Weighing
+from herd.models import (
+    Expense,
+    Farm,
+    Handling,
+    Pasture,
+    PastureWork,
+    Planting,
+    Plot,
+    Vaccination,
+    Weighing,
+)
 from messaging.models import InboundMessage
 from tests.dynamic.http import request_json
 
@@ -64,6 +74,29 @@ class LiveWebhookTests(LiveServerTestCase):
         weighing = Weighing.objects.get()
         self.assertEqual(weighing.heads_weighed, 50)
         self.assertEqual(str(weighing.avg_weight_kg), "412.00")
+
+    def test_planting_asks_area_then_saves_after_yes(self):
+        plot, _ = Plot.objects.get_or_create(
+            farm=Farm.objects.get(name="Fazenda Demo"), name="Talhão 1"
+        )
+        status, body = self.post_message("live-c1", "Plantei soja no talhão 1 hoje")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["reply"], "Qual foi a área em hectares?")
+        self.assertEqual(Planting.objects.count(), 0)
+
+        status, body = self.post_message("live-c2", "20")
+        self.assertEqual(status, 200)
+        self.assertIn("soja", body["reply"])
+        self.assertIn("20 ha", body["reply"])
+        self.assertEqual(Planting.objects.count(), 0)
+
+        status, body = self.post_message("live-c3", "sim")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["reply"], "Salvei o plantio.")
+        planting = Planting.objects.get()
+        self.assertEqual(planting.plot, plot)
+        self.assertEqual(planting.crop, "soja")
+        self.assertEqual(str(planting.area_ha), "20.00")
 
     def test_pasture_mowing_is_saved_only_after_yes(self):
         pasture, _ = Pasture.objects.get_or_create(

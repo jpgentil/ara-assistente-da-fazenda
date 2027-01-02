@@ -7,14 +7,18 @@ from herd.permissions import (
     INTENT_VIEW_ACTION,
     RECORD_EXPENSE,
     RECORD_HANDLING,
+    RECORD_HARVEST,
     RECORD_PASTURE,
+    RECORD_PLANTING,
     RECORD_VACCINATION,
     RECORD_WEIGHING,
     ROLE_ACTIONS,
     VIEW_AMOUNTS,
     VIEW_EXPENSE,
     VIEW_HANDLING,
+    VIEW_HARVEST,
     VIEW_PASTURE,
+    VIEW_PLANTING,
     VIEW_VACCINATION,
     VIEW_WEIGHING,
     allowed,
@@ -43,11 +47,15 @@ class PermissionMatrixTests(SimpleTestCase):
                     RECORD_VACCINATION,
                     RECORD_HANDLING,
                     RECORD_PASTURE,
+                    RECORD_PLANTING,
+                    RECORD_HARVEST,
                     RECORD_EXPENSE,
                     VIEW_WEIGHING,
                     VIEW_VACCINATION,
                     VIEW_HANDLING,
                     VIEW_PASTURE,
+                    VIEW_PLANTING,
+                    VIEW_HARVEST,
                     VIEW_EXPENSE,
                     VIEW_AMOUNTS,
                 }
@@ -60,11 +68,15 @@ class PermissionMatrixTests(SimpleTestCase):
             RECORD_VACCINATION,
             RECORD_HANDLING,
             RECORD_PASTURE,
+            RECORD_PLANTING,
+            RECORD_HARVEST,
             RECORD_EXPENSE,
             VIEW_WEIGHING,
             VIEW_VACCINATION,
             VIEW_HANDLING,
             VIEW_PASTURE,
+            VIEW_PLANTING,
+            VIEW_HARVEST,
             VIEW_EXPENSE,
             VIEW_AMOUNTS,
         ):
@@ -76,11 +88,15 @@ class PermissionMatrixTests(SimpleTestCase):
             RECORD_VACCINATION,
             RECORD_HANDLING,
             RECORD_PASTURE,
+            RECORD_PLANTING,
+            RECORD_HARVEST,
             RECORD_EXPENSE,
             VIEW_WEIGHING,
             VIEW_VACCINATION,
             VIEW_HANDLING,
             VIEW_PASTURE,
+            VIEW_PLANTING,
+            VIEW_HARVEST,
         ):
             self.assertTrue(allowed("worker", action), action)
         for action in (VIEW_EXPENSE, VIEW_AMOUNTS):
@@ -101,6 +117,10 @@ class PermissionMatrixTests(SimpleTestCase):
         self.assertTrue(can_record("worker", "handling"))
         self.assertTrue(can_record("worker", "pasture"))
         self.assertTrue(can_view("worker", "pasture"))
+        self.assertTrue(can_record("worker", "planting"))
+        self.assertTrue(can_record("worker", "harvest"))
+        self.assertTrue(can_view("worker", "planting"))
+        self.assertTrue(can_view("worker", "harvest"))
         self.assertTrue(can_view("manager", "expense"))
         self.assertFalse(can_view("worker", "expense"))
         self.assertTrue(can_view("worker", "weighing"))

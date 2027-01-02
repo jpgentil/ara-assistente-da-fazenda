@@ -6,9 +6,12 @@ from herd.models import (
     Farm,
     FarmUser,
     Handling,
+    Harvest,
     Lot,
     Pasture,
     PastureWork,
+    Planting,
+    Plot,
     Vaccination,
     Weighing,
 )
@@ -51,6 +54,28 @@ class PastureWorkAdminForm(forms.ModelForm):
             self.fields["pasture"].queryset = Pasture.objects.filter(farm_id=farm_id)
 
 
+class FarmPlotAdminForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        farm_id = _valid_farm_id(self.data.get("farm") if self.is_bound else None)
+        if farm_id is None:
+            farm_id = self.instance.farm_id
+        if farm_id:
+            self.fields["plot"].queryset = Plot.objects.filter(farm_id=farm_id)
+
+
+class PlantingAdminForm(FarmPlotAdminForm):
+    class Meta:
+        model = Planting
+        fields = "__all__"
+
+
+class HarvestAdminForm(FarmPlotAdminForm):
+    class Meta:
+        model = Harvest
+        fields = "__all__"
+
+
 def _valid_farm_id(value):
     if value in (None, ""):
         return None
@@ -73,6 +98,13 @@ class FarmUserAdmin(admin.ModelAdmin):
     list_display = ["name", "phone", "farm", "role", "is_active"]
     list_filter = ["farm", "role", "is_active"]
     search_fields = ["name", "phone"]
+
+
+@admin.register(Plot)
+class PlotAdmin(admin.ModelAdmin):
+    list_display = ["name", "farm"]
+    list_filter = ["farm"]
+    search_fields = ["name"]
 
 
 @admin.register(Pasture)
@@ -116,6 +148,22 @@ class HandlingAdmin(admin.ModelAdmin):
     list_display = ["lot", "farm", "kind", "done_on"]
     list_filter = ["farm", "lot", "kind"]
     search_fields = ["kind"]
+
+
+@admin.register(Planting)
+class PlantingAdmin(admin.ModelAdmin):
+    form = PlantingAdminForm
+    list_display = ["plot", "farm", "crop", "area_ha", "planted_on", "variety"]
+    list_filter = ["farm", "plot", "crop"]
+    search_fields = ["crop", "variety"]
+
+
+@admin.register(Harvest)
+class HarvestAdmin(admin.ModelAdmin):
+    form = HarvestAdminForm
+    list_display = ["plot", "farm", "crop", "harvested_on"]
+    list_filter = ["farm", "plot", "crop"]
+    search_fields = ["crop"]
 
 
 @admin.register(Expense)

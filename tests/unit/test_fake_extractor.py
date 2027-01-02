@@ -129,3 +129,38 @@ class FakeExtractorTests(SimpleTestCase):
         self.assertEqual(moved.intent, "handling")
         self.assertEqual(moved.fields["kind"], "troca de pasto")
         self.assertNotIn("pasture_name", moved.fields)
+
+    def test_planting_does_not_invent_area_or_variety(self):
+        result = self.extract("Plantei soja no talhão 1 hoje")
+        self.assertEqual(result.intent, "planting")
+        self.assertEqual(result.fields["crop"], "soja")
+        self.assertEqual(result.fields["plot_name"], "talhão 1")
+        self.assertEqual(result.fields["planted_on"], "2026-12-30")
+        self.assertNotIn("area_ha", result.fields)
+        self.assertNotIn("variety", result.fields)
+
+    def test_planting_keeps_area_and_variety_when_said(self):
+        result = self.extract("Plantei milho no talhão 1 ontem, 15 ha, variedade AG 1051")
+        self.assertEqual(result.intent, "planting")
+        self.assertEqual(result.fields["crop"], "milho")
+        self.assertEqual(result.fields["area_ha"], "15")
+        self.assertEqual(result.fields["variety"], "AG 1051")
+        self.assertEqual(result.fields["planted_on"], "2026-12-29")
+        thousands = self.extract("Plantei milho no talhão 1 hoje, 1.234,56 ha")
+        self.assertEqual(thousands.fields["area_ha"], "1234.56")
+        big = self.extract("Plantei milho no talhão 1 hoje, 10.000,5 ha")
+        self.assertEqual(big.fields["area_ha"], "10000.5")
+        ambiguous = self.extract("Plantei milho no talhão 1 hoje, 12,345 ha")
+        self.assertNotIn("area_ha", ambiguous.fields)
+
+    def test_harvest_extracts_crop_and_plot(self):
+        result = self.extract("Colhi a soja do talhão 1 hoje")
+        self.assertEqual(result.intent, "harvest")
+        self.assertEqual(result.fields["crop"], "soja")
+        self.assertEqual(result.fields["plot_name"], "talhão 1")
+        self.assertEqual(result.fields["harvested_on"], "2026-12-30")
+
+    def test_buying_corn_is_not_planting(self):
+        result = self.extract("Comprei milho, 200 reais, já paguei hoje")
+        self.assertEqual(result.intent, "expense")
+        self.assertNotIn("crop", result.fields)

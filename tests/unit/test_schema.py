@@ -90,3 +90,21 @@ class ExtractionSchemaTests(SimpleTestCase):
         self.assertEqual(extraction.fields["pasture_name"], "piquete 1")
         self.assertEqual(extraction.fields["work_kind"], "roçagem")
         self.assertEqual(extraction.fields["worked_on"], "2026-12-30")
+
+    def test_planting_payload_keeps_crop_area_and_optional_variety(self):
+        extraction = validate_extraction(
+            {
+                "intent": "planting",
+                "confidence": "high",
+                "fields": {
+                    "crop": "soja",
+                    "plot_name": "talhão 1",
+                    "area_ha": "20,5",
+                    "planted_on": "2026-12-30",
+                    "variety": "",
+                },
+            }
+        )
+        self.assertEqual(extraction.intent, "planting")
+        self.assertEqual(extraction.fields["area_ha"], "20.5")
+        self.assertNotIn("variety", extraction.fields)

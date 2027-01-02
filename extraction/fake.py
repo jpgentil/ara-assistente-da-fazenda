@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 
 from extraction.base import Extractor
 from extraction.dates import parse_day_only, parse_relative_date
+from extraction.numbers import parse_area_ha_number
 from extraction.schema import Extraction, validate_extraction
 
 CATEGORY_WORDS = (
@@ -67,6 +68,46 @@ def _pasture_name(lowered: str) -> str | None:
     ):
         return None
     return match.group(1)
+
+
+CROP_WORDS = ("soja", "milho", "arroz")
+
+
+def _crop_name(lowered: str) -> str | None:
+    for word in CROP_WORDS:
+        if re.search(rf"\b{word}\b", lowered):
+            return word
+    named = re.search(
+        r"\b(?:plantei|plantio|colhi|colheita)\s+(?:a\s+|o\s+)?([a-záàâãéêíóôõúç]+)",
+        lowered,
+    )
+    if named and named.group(1) not in {"no", "na", "do", "da", "hoje", "ontem"}:
+        return named.group(1)
+    correction = re.search(r"\bfoi\s+([a-záàâãéêíóôõúç]+)\b", lowered)
+    if correction and correction.group(1) in CROP_WORDS:
+        return correction.group(1)
+    return None
+
+
+def _plot_name(lowered: str) -> str | None:
+    match = re.search(r"\b(talh[aã]o\s+[a-z0-9áàâãéêíóôõúç]+)", lowered)
+    if not match:
+        return None
+    return match.group(1).replace("talhao", "talhão")
+
+
+def _area_ha(lowered: str) -> str | None:
+    match = re.search(r"([\d.,]+)\s*(?:ha|hectares?)\b", lowered)
+    if not match:
+        return None
+    return parse_area_ha_number(match.group(1))
+
+
+def _variety(text: str) -> str | None:
+    match = re.search(r"variedade\s+([A-Za-z0-9][A-Za-z0-9 \-]{0,40})", text, re.IGNORECASE)
+    if not match:
+        return None
+    return match.group(1).strip()
 
 
 def _is_pasture(lowered: str, kind: str | None, name: str | None) -> bool:
@@ -136,6 +177,33 @@ class FakeExtractor(Extractor):
         ):
             intent = "expense"
 
+        crop = _crop_name(lowered)
+        plot_name = _plot_name(lowered)
+        if intent == "unknown" and re.search(r"\b(colhi|colheita|colhemos)\b", lowered):
+            intent = "harvest"
+            if crop:
+                fields["crop"] = crop
+            if plot_name:
+                fields["plot_name"] = plot_name
+        elif intent == "unknown" and re.search(
+            r"\b(plantei|plantio|plantação|plantacao)\b", lowered
+        ):
+            intent = "planting"
+            if crop:
+                fields["crop"] = crop
+            if plot_name:
+                fields["plot_name"] = plot_name
+            area = _area_ha(lowered)
+            if area:
+                fields["area_ha"] = area
+            variety = _variety(text)
+            if variety:
+                fields["variety"] = variety
+        elif (
+            intent == "unknown" and crop and not re.search(r"\b(comprei|gastei|despesa)\b", lowered)
+        ):
+            fields["crop"] = crop
+
         pasture_kind = _pasture_kind(lowered)
         pasture_name = _pasture_name(lowered)
         if pasture_kind and "troca de pasto" not in lowered:
@@ -173,6 +241,10 @@ class FakeExtractor(Extractor):
             fields["done_on"] = event_date.isoformat()
         elif intent == "pasture" and event_date:
             fields["worked_on"] = event_date.isoformat()
+        elif intent == "planting" and event_date:
+            fields["planted_on"] = event_date.isoformat()
+        elif intent == "harvest" and event_date:
+            fields["harvested_on"] = event_date.isoformat()
         elif intent == "expense" and event_date:
             fields["spent_on"] = event_date.isoformat()
         elif event_date and intent == "unknown":

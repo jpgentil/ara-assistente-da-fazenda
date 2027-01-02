@@ -68,6 +68,12 @@ class ReplyHelperTests(SimpleTestCase):
         self.assertEqual(prompt_for("work_kind"), "Qual foi o manejo do pasto?")
         self.assertEqual(prompt_for("pasture_name"), "Qual o piquete ou pasto?")
         self.assertEqual(prompt_for("pasture_confirm", "Piquete 1"), "Foi no Piquete 1?")
+        self.assertEqual(prompt_for("crop"), "Qual foi a cultura?")
+        self.assertEqual(prompt_for("area_ha"), "Qual foi a área em hectares?")
+        self.assertEqual(prompt_for("plot_name"), "Qual o talhão?")
+        self.assertEqual(prompt_for("plot_confirm", "Talhão 1"), "Foi no Talhão 1?")
+        self.assertEqual(prompt_for("planted_on"), "Qual foi a data do plantio?")
+        self.assertEqual(prompt_for("harvested_on"), "Qual foi a data da colheita?")
 
     def test_expense_confirmation_names_lot_or_general_farm(self):
         fields = {
@@ -113,6 +119,26 @@ class ReplyHelperTests(SimpleTestCase):
         self.assertIn("Piquete 1", text)
         self.assertIn("roçagem", text)
         self.assertIn("30/12/2026", text)
+        self.assertIn("sim ou não", text)
+
+    def test_planting_confirmation_repeats_crop_plot_area_and_date(self):
+        text = confirmation(
+            {
+                "intent": "planting",
+                "fields": {
+                    "crop": "soja",
+                    "plot_name": "Talhão 1",
+                    "area_ha": "20",
+                    "planted_on": "2026-12-30",
+                },
+            },
+            "",
+        )
+        self.assertIn("soja", text)
+        self.assertIn("Talhão 1", text)
+        self.assertIn("20 ha", text)
+        self.assertIn("30/12/2026", text)
+        self.assertNotIn("variedade", text)
         self.assertIn("sim ou não", text)
 
     def test_expense_list_stays_within_whatsapp_limit(self):

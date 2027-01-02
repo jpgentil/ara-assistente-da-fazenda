@@ -226,6 +226,99 @@ class PastureWork(models.Model):
         super().save(*args, **kwargs)
 
 
+class Plot(models.Model):
+    farm = models.ForeignKey(
+        Farm, on_delete=models.CASCADE, related_name="plots", verbose_name="fazenda"
+    )
+    name = models.CharField("nome", max_length=80)
+
+    class Meta:
+        verbose_name = "talhão"
+        verbose_name_plural = "talhões"
+        constraints = [
+            models.UniqueConstraint(fields=["farm", "name"], name="unique_plot_name_per_farm")
+        ]
+
+    def __str__(self):
+        return f"{self.name} — {self.farm}"
+
+
+class Planting(models.Model):
+    farm = models.ForeignKey(
+        Farm, on_delete=models.CASCADE, related_name="plantings", verbose_name="fazenda"
+    )
+    plot = models.ForeignKey(
+        Plot, on_delete=models.CASCADE, related_name="plantings", verbose_name="talhão"
+    )
+    crop = models.CharField("cultura", max_length=80)
+    area_ha = models.DecimalField("área (ha)", max_digits=10, decimal_places=2)
+    planted_on = models.DateField("data de plantio")
+    variety = models.CharField("variedade", max_length=80, blank=True)
+    source_message = models.OneToOneField(
+        "messaging.InboundMessage",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="planting",
+        verbose_name="mensagem",
+    )
+    created_at = models.DateTimeField("criado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "plantio"
+        verbose_name_plural = "plantios"
+        ordering = ["-planted_on", "-id"]
+
+    def __str__(self):
+        return f"{self.crop} — {self.plot}"
+
+    def clean(self):
+        super().clean()
+        if self.plot_id and self.farm_id and self.plot.farm_id != self.farm_id:
+            raise ValidationError({"plot": "Este talhão não é desta fazenda."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
+class Harvest(models.Model):
+    farm = models.ForeignKey(
+        Farm, on_delete=models.CASCADE, related_name="harvests", verbose_name="fazenda"
+    )
+    plot = models.ForeignKey(
+        Plot, on_delete=models.CASCADE, related_name="harvests", verbose_name="talhão"
+    )
+    crop = models.CharField("cultura", max_length=80)
+    harvested_on = models.DateField("data da colheita")
+    source_message = models.OneToOneField(
+        "messaging.InboundMessage",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="harvest",
+        verbose_name="mensagem",
+    )
+    created_at = models.DateTimeField("criado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "colheita"
+        verbose_name_plural = "colheitas"
+        ordering = ["-harvested_on", "-id"]
+
+    def __str__(self):
+        return f"{self.crop} — {self.plot}"
+
+    def clean(self):
+        super().clean()
+        if self.plot_id and self.farm_id and self.plot.farm_id != self.farm_id:
+            raise ValidationError({"plot": "Este talhão não é desta fazenda."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
 class Vaccination(models.Model):
     farm = models.ForeignKey(
         Farm, on_delete=models.CASCADE, related_name="vaccinations", verbose_name="fazenda"
