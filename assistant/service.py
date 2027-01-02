@@ -371,6 +371,15 @@ def _handle_correction(conversation, user, inbound, text, today) -> str:
         if extraction.intent != "unknown":
             draft["intent"] = extraction.intent
 
+    if (
+        draft.get("intent") == "pasture"
+        and (draft.get("fields") or {}).get("work_kind") not in PASTURE_LOT_KINDS
+    ):
+        fields = dict(draft.get("fields") or {})
+        if not _cites_lot(text, extraction):
+            fields.pop("lot_code", None)
+            draft["fields"] = fields
+
     if draft.get("intent") == "expense" and _denies_lot_without_affirming(text):
         fields = dict(draft.get("fields") or {})
         fields.pop("lot_code", None)
@@ -742,7 +751,7 @@ def _save_draft(conversation, user, inbound) -> str:
                 PastureWork.objects.create(
                     farm=user.farm,
                     pasture=pasture,
-                    lot=lot if lot_required or lot else None,
+                    lot=lot if lot_required else None,
                     kind=fields["work_kind"],
                     worked_on=date.fromisoformat(fields["worked_on"]),
                     source_message=source,

@@ -188,7 +188,7 @@ class PastureWork(models.Model):
     )
     lot = models.ForeignKey(
         Lot,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
         related_name="pasture_works",
         verbose_name="lote",
         null=True,

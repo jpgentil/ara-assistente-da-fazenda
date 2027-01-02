@@ -30,7 +30,7 @@ class Migration(migrations.Migration):
                 ('worked_on', models.DateField(verbose_name='data')),
                 ('created_at', models.DateTimeField(auto_now_add=True, verbose_name='criado em')),
                 ('farm', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='pasture_works', to='herd.farm', verbose_name='fazenda')),
-                ('lot', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='pasture_works', to='herd.lot', verbose_name='lote')),
+                ('lot', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='pasture_works', to='herd.lot', verbose_name='lote')),
                 ('pasture', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='works', to='herd.pasture', verbose_name='pasto')),
                 ('source_message', models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='pasture_work', to='messaging.inboundmessage', verbose_name='mensagem')),
             ],

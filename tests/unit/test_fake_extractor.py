@@ -120,3 +120,7 @@ class FakeExtractorTests(SimpleTestCase):
         result = self.extract("Troquei o lote 1 de pasto hoje")
         self.assertEqual(result.intent, "handling")
         self.assertEqual(result.fields["kind"], "troca de pasto")
+        moved = self.extract("Mudei o lote 1 de pasto hoje")
+        self.assertEqual(moved.intent, "handling")
+        self.assertEqual(moved.fields["kind"], "troca de pasto")
+        self.assertNotIn("pasture_name", moved.fields)
