@@ -2,6 +2,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
 from assistant import clock
@@ -33,6 +34,7 @@ from assistant.replies import (
     pasture_missing_on_farm,
     permission_denied,
     prompt_for,
+    save_failed,
     saved,
     unknown_phone,
 )
@@ -272,6 +274,10 @@ def _lots(user: FarmUser) -> list[Lot]:
     return list(Lot.objects.filter(farm=user.farm).order_by("code"))
 
 
+def _has_lot_code(fields: dict) -> bool:
+    return fields.get("lot_code") not in (None, "")
+
+
 def _lot_by_code(user: FarmUser, code) -> Lot | None:
     if code in (None, ""):
         return None
@@ -506,7 +512,7 @@ def _continue_draft(conversation, user, inbound, draft) -> str:
         return denied
 
     lot = _lot_by_code(user, fields.get("lot_code"))
-    if fields.get("lot_code") and lot is None:
+    if _has_lot_code(fields) and lot is None:
         fields.pop("lot_code", None)
         draft["fields"] = fields
         conversation.draft = draft
@@ -547,7 +553,7 @@ def _continue_draft(conversation, user, inbound, draft) -> str:
         conversation.save()
         return prompt_for("pasture_name")
 
-    if "lot_code" in missing and not fields.get("lot_code"):
+    if "lot_code" in missing and not _has_lot_code(fields):
         lots = _lots(user)
         conversation.draft = draft
         conversation.state = Conversation.State.COLLECTING
@@ -613,7 +619,7 @@ def _denies_lot_without_affirming(text: str) -> bool:
 
 
 def _cites_lot(text: str, extraction) -> bool:
-    if extraction.fields.get("lot_code"):
+    if extraction.fields.get("lot_code") not in (None, ""):
         return True
     return bool(re.search(r"\blote\s*\d+\b", (text or "").lower()))
 
@@ -672,6 +678,12 @@ def _parse_field(field: str, text: str, today: date):
         value = text.strip()
         if field in {"kind", "work_kind", "pasture_name"} and (is_yes(value) or is_no(value)):
             return None
+        if field in {"product", "kind"} and len(value) > 120:
+            return None
+        if field == "category" and len(value) > 80:
+            return None
+        if field == "work_kind" and len(value) > 40:
+            return None
         if field == "work_kind":
             return _normalize_pasture_kind(value)
         return value or None
@@ -708,7 +720,7 @@ def _save_draft(conversation, user, inbound) -> str:
     if intent == "pasture":
         lot_required = fields.get("work_kind") in PASTURE_LOT_KINDS
     else:
-        lot_required = intent != "expense" or bool(fields.get("lot_code"))
+        lot_required = intent != "expense" or _has_lot_code(fields)
     pasture_missing = intent == "pasture" and (pasture is None or pasture.farm_id != user.farm_id)
     if (
         missing
@@ -775,6 +787,12 @@ def _save_draft(conversation, user, inbound) -> str:
         inbound.status = InboundMessage.Status.SAVED
         _reset(conversation)
         return saved(intent)
+    except ValidationError:
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        conversation.state = Conversation.State.CORRECTING
+        conversation.pending_field = ""
+        conversation.save()
+        return save_failed()
 
     InboundMessage.objects.filter(pk=source.pk).update(status=InboundMessage.Status.SAVED)
     inbound.status = InboundMessage.Status.SAVED

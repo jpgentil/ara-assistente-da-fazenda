@@ -89,6 +89,11 @@ class FakeExtractorTests(SimpleTestCase):
             self.assertEqual(result.fields["kind"], kind, text)
             self.assertEqual(result.fields["lot_code"], 1, text)
 
+    def test_lot_zero_is_kept_and_not_dropped(self):
+        result = self.extract("Vermifuguei o lote 0 hoje")
+        self.assertEqual(result.intent, "handling")
+        self.assertEqual(result.fields["lot_code"], 0)
+
     def test_handling_without_date_does_not_invent_date(self):
         result = self.extract("Vermifuguei o lote 1")
         self.assertEqual(result.intent, "handling")

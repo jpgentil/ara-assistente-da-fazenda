@@ -41,6 +41,10 @@ class ExtractionSchemaTests(SimpleTestCase):
             validate_extraction({"fields": {"amount": "0"}})
         with self.assertRaises(ExtractionError):
             validate_extraction({"fields": {"heads_weighed": -2}})
+        with self.assertRaises(ExtractionError):
+            validate_extraction({"fields": {"heads_weighed": 0}})
+        zero_lot = validate_extraction({"fields": {"lot_code": 0}})
+        self.assertEqual(zero_lot.fields["lot_code"], 0)
 
     def test_rejects_non_object_payload(self):
         with self.assertRaises(ExtractionError):
