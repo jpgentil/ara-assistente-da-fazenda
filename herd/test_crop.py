@@ -104,6 +104,27 @@ class CropAssistantTests(TestCase):
         self.assertEqual(planting.crop, "milho")
         self.assertEqual(planting.area_ha, Decimal("20"))
 
+    def test_brazilian_area_formats_are_understood_and_ambiguous_area_is_asked(self):
+        send("Plantei soja no talhão 1 hoje", "ca-1")
+        reply = send("12,345 ha", "ca-2")
+        self.assertEqual(reply, "Qual foi a área em hectares?")
+        self.assertEqual(Planting.objects.count(), 0)
+
+        reply = send("12,34 ha", "ca-3")
+        self.assertIn("12,34 ha", reply)
+        self.assertIn("sim ou não", reply)
+        send("sim", "ca-4")
+        planting = Planting.objects.get()
+        self.assertEqual(planting.area_ha, Decimal("12.34"))
+
+        Planting.objects.all().delete()
+        send("Plantei soja no talhão 1 hoje", "ca-5")
+        reply = send("1.234,5 ha", "ca-6")
+        self.assertIn("1234,5 ha", reply)
+        send("sim", "ca-7")
+        planting = Planting.objects.get()
+        self.assertEqual(planting.area_ha, Decimal("1234.5"))
+
     def test_missing_crop_is_asked_and_nothing_is_invented(self):
         reply = send("Plantei no talhão 1 hoje, 20 ha", "cm-1")
         self.assertEqual(reply, "Qual foi a cultura?")
