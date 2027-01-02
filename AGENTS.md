@@ -11,6 +11,7 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | Never invent value, date, or lot | `tests.unit.test_service_rules` and `herd.tests.Phase1AssistantTests.test_missing_lot_is_asked_and_nothing_is_invented` |
 | A spending answer covers exactly what was asked; an unknown filter never shows a total | `tests.golden` with `tests/golden/expense_questions.json` |
 | Do not change expected answers in `tests/golden/` to make a change pass; only add cases | Review by `@jpgentil` through `.github/CODEOWNERS` |
+| A date said without a year is the latest past one for what happened and the next one for due dates; an event is never saved in the future | `tests.golden` with `tests/golden/records.json` |
 | Duplicate messages are idempotent | `herd.tests.Phase1AssistantTests.test_duplicate_external_id_does_not_create_two_records` |
 | Secrets only in environment variables | Gitleaks in `./scripts/check.sh` |
 | Lint and format | `ruff check` and `ruff format --check` |
@@ -24,7 +25,7 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | Review automation comments every PR and adds `automerge` only when the diff misses CODEOWNERS paths | `docs/automacao-desenvolvimento.md` |
 | Auto-merge only with label `automerge`, never on forks, never on CODEOWNERS paths, and only into `main`; the Gate runs after CI, CodeQL, and Critical finish, checks out `main`, and never runs pull request code | `.github/workflows/automerge.yml` and `scripts/automerge_gate.py` |
 | A pull request with the `critico` label fails `Critical` and never auto-merges | `.github/workflows/critical-gate.yml` and `scripts/automerge_gate.py` |
-| Auto-merge only when `Check`, `Analyze`, `Critical`, and `CodeQL` all exist and succeed on the current head and no other check failed or is running; never enable native auto-merge | `scripts/automerge_gate.py` |
+| Auto-merge only when `Check`, `Analyze`, `Critical`, and `CodeQL` all exist and succeed on the current head and no other check failed or is running; never enable native auto-merge; after merging, start CI and CodeQL on `main` | `scripts/automerge_gate.py` |
 | Do not push to `main` | Repository process; this file does not grant merge rights |
 | Strip comments before finishing | `.cursor/skills/no-comments/SKILL.md` and `.cursor/skills/comment-sicko/SKILL.md` |
 | Turn a repeated mistake into a check | `.cursor/skills/correct/SKILL.md` |

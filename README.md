@@ -61,7 +61,7 @@ python manage.py test tests.dynamic
 
 `tests.unit` cobre funções isoladas: datas, JSON da extração, respostas, adaptadores e regras de campos faltando.
 
-`tests.golden` confere a tabela `tests/golden/expense_questions.json`: perguntas de fazendeiro e a resposta certa. Se a pergunta traz um filtro que o assistente não entende, ele não pode mostrar um total. Cada erro que escapar vira uma linha nova nessa tabela.
+`tests.golden` confere a tabela `tests/golden/expense_questions.json`: perguntas de fazendeiro e a resposta certa. Se a pergunta traz um filtro que o assistente não entende, ele não pode mostrar um total. Cada erro que escapar vira uma linha nova nessa tabela. A tabela `tests/golden/records.json` faz o mesmo para os registros: a confirmação precisa repetir a data e o número que o fazendeiro disse.
 
 `tests.dynamic` sobe o servidor e conversa por HTTP com o webhook, o simulador e o endpoint do WhatsApp. Os testes de `herd` seguem os três exemplos da Fase 1 dentro do Django.
 
@@ -94,12 +94,24 @@ O transcritor falso reconhece os ids `audio-weighing`, `audio-expense` e `audio-
 
 ## Banco e provedores
 
-Sem `DATABASE_URL`, o desenvolvimento usa SQLite. Com `DATABASE_URL`, usa PostgreSQL.
+Com `DJANGO_DEBUG=1` e sem `DATABASE_URL`, o desenvolvimento usa SQLite. Com `DATABASE_URL`, usa PostgreSQL.
 
+Com `DJANGO_DEBUG=0`, `DATABASE_URL` é obrigatória e precisa apontar para PostgreSQL. Sem ela o processo não sobe.
+
+- `DATABASE_URL`: `postgres://` ou `postgresql://`. Usuário e senha com `@`, `:`, `/` ou `%` precisam ir codificados (`%40`, `%3A`, `%2F`, `%25`).
+- `DATABASE_SSLMODE`: opcional. Em produção o padrão é `require`. Para conferir o certificado, use `verify-ca` ou `verify-full` na URL (`?sslmode=verify-full`) ou nesta variável. Produção recusa `disable`, `allow` e `prefer`.
 - `EXTRACTION_PROVIDER=fake` ou `openai`
 - `TRANSCRIPTION_PROVIDER=fake` ou `whisper`
 
 Chaves ficam só no ambiente. Veja `.env.example`.
+
+Backup do PostgreSQL, sem depender do provedor:
+
+```bash
+pg_dump --format=custom --file="farm-$(date +%F).dump" "$DATABASE_URL"
+```
+
+Agende esse comando, por exemplo no cron, e guarde o arquivo fora da máquina do app. Para restaurar: `pg_restore --clean --dbname="$DATABASE_URL" farm-AAAA-MM-DD.dump`.
 
 ## Exemplos
 

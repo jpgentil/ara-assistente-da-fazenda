@@ -1,0 +1,29 @@
+{
+  "today": "2027-01-02",
+  "confirmed": [
+    {"messages": ["Pesei o lote 1 31/12, deu média de 412 quilos, 30 cabeças"], "contains": ["31/12/2026", "412 kg", "30 cabeças"]},
+    {"messages": ["Pesei o lote 1 em 02/01, deu média de 412 quilos, 30 cabeças"], "contains": ["02/01/2027"]},
+    {"messages": ["Pesei o lote 1 anteontem, deu média de 412 quilos, 30 cabeças"], "contains": ["31/12/2026"]},
+    {"messages": ["Pesei o lote 1, deu média de 412 quilos, 30 cabeças", "dia 30"], "contains": ["30/12/2026"]},
+    {"messages": ["Pesei o lote 1, deu média de 412 quilos, 30 cabeças", "15/11"], "contains": ["15/11/2026"]},
+    {"messages": ["Pesei o lote 1 hoje, média de 412 quilos, 1.200 cabeças"], "contains": ["1200 cabeças"]},
+    {"messages": ["Pesei o lote 1 hoje, média de 1.012,5 quilos, 30 cabeças"], "contains": ["1012,5 kg"]},
+    {"messages": ["Vacinei o lote 1 dia 31/12 contra raiva, reforço daqui a 30 dias"], "contains": ["aplicada em 31/12/2026", "reforço em 30/01/2027"]},
+    {"messages": ["Vacinei o lote 1 ontem contra raiva, reforço 10/02"], "contains": ["aplicada em 01/01/2027", "reforço em 10/02/2027"]},
+    {"messages": ["Vacinei o lote 1 ontem contra raiva", "dia 1"], "contains": ["aplicada em 01/01/2027", "reforço em 01/02/2027"]},
+    {"messages": ["Gastei 300 reais de diesel em 31/12, já paguei"], "contains": ["R$ 300", "31/12/2026"]},
+    {"messages": ["Gastei 300 reais de diesel, já paguei", "dia 30"], "contains": ["30/12/2026"]},
+    {"messages": ["Gastei 1900.50 reais de diesel hoje, já paguei"], "contains": ["R$ 1.900,50"]},
+    {"messages": ["Gastei R$ 1900.50 de diesel hoje, já paguei"], "contains": ["R$ 1.900,50"]},
+    {"messages": ["Comprei diesel ontem, 300 reais, vence 10/02", "não"], "contains": ["01/01/2027", "vence em 10/02/2027"]},
+    {"messages": ["Comprei diesel, 300 reais, vence 10/02", "ontem", "não"], "contains": ["01/01/2027", "vence em 10/02/2027"]},
+    {"messages": ["300 reais de diesel, vence dia 10 comprei ontem", "não"], "contains": ["01/01/2027", "vence em 10/01/2027"]},
+    {"messages": ["Fiz a vacina de reforço hoje no lote 1 contra raiva", "10/07"], "contains": ["aplicada em 02/01/2027", "reforço em 10/07/2027"]},
+    {"messages": ["Comprei diesel hoje, 300 reais, não paguei", "31/01"], "contains": ["02/01/2027", "vence em 31/01/2027"]}
+  ],
+  "asked_again": [
+    {"messages": ["Pesei o lote 1 em 31/12/2027, média de 412 quilos, 30 cabeças"], "reply": "Qual foi a data da pesagem?"},
+    {"messages": ["Pesei o lote 1, média de 412 quilos, 30 cabeças", "31/12/2027"], "reply": "Qual foi a data da pesagem?"},
+    {"messages": ["Gastei 1.90.50 reais de diesel hoje, já paguei"], "reply": "Qual foi o valor?"}
+  ]
+}

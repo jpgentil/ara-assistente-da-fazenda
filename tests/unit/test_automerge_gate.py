@@ -259,6 +259,18 @@ class AutomergeGateFlowTests(SimpleTestCase):
         )
         self.assertFalse(any(call[0] == "PUT" for call in calls))
 
+    def test_merge_starts_the_main_checks_that_github_does_not_start(self):
+        calls = self.run_gate(all_green())
+        started = [call[1].split("/workflows/")[1] for call in calls if "/dispatches" in call[1]]
+        self.assertEqual(started, ["ci.yml/dispatches", "codeql.yml/dispatches"])
+        for name in ("ci.yml", "codeql.yml"):
+            text = (WORKFLOW.parent / name).read_text(encoding="utf-8")
+            self.assertIn("\n  workflow_dispatch:\n", text)
+
+    def test_nothing_is_started_when_there_is_no_merge(self):
+        calls = self.run_gate(all_green(Check="failure"))
+        self.assertFalse(any("/dispatches" in call[1] for call in calls))
+
     def test_moving_a_sensitive_file_out_of_its_folder_does_not_merge(self):
         self.codeowners = "/herd/ @jpgentil\n"
         self.files = [{"filename": "docs/models.py", "previous_filename": "herd/models.py"}]

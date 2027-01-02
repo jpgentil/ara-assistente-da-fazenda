@@ -204,6 +204,7 @@ class WhatsAppProductionSecretTests(SimpleTestCase):
         env.pop("WHATSAPP_APP_SECRET", None)
         env.pop("WHATSAPP_ACCESS_TOKEN", None)
         env.pop("WHATSAPP_PHONE_NUMBER_ID", None)
+        env.pop("DATABASE_URL", None)
         env.update(extra_env)
         return subprocess.run(
             [sys.executable, "manage.py", "check"],
@@ -214,7 +215,7 @@ class WhatsAppProductionSecretTests(SimpleTestCase):
         )
 
     def test_production_startup_fails_without_webhook_secrets(self):
-        result = self.run_check({})
+        result = self.run_check({"DATABASE_URL": "postgres://ci:ci@127.0.0.1:5432/ci"})
         self.assertNotEqual(result.returncode, 0)
         combined = result.stdout + result.stderr
         self.assertIn("WEBHOOK_TOKEN", combined)
@@ -231,6 +232,7 @@ class WhatsAppProductionSecretTests(SimpleTestCase):
                 "WHATSAPP_APP_SECRET": "ci-only-app-secret",
                 "WHATSAPP_ACCESS_TOKEN": "ci-only-access-token",
                 "WHATSAPP_PHONE_NUMBER_ID": "ci-only-phone-number-id",
+                "DATABASE_URL": "postgres://ci:ci@127.0.0.1:5432/ci",
             }
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -241,6 +243,7 @@ class WhatsAppProductionSecretTests(SimpleTestCase):
                 "WEBHOOK_TOKEN": "ci-only-webhook-token",
                 "WHATSAPP_VERIFY_TOKEN": "ci-only-verify-token",
                 "WHATSAPP_APP_SECRET": "ci-only-app-secret",
+                "DATABASE_URL": "postgres://ci:ci@127.0.0.1:5432/ci",
             }
         )
         self.assertNotEqual(result.returncode, 0)
@@ -256,6 +259,7 @@ class WhatsAppProductionSecretTests(SimpleTestCase):
                 "WHATSAPP_APP_SECRET": "ci-only-app-secret",
                 "WHATSAPP_ACCESS_TOKEN": "ci-only-access-token",
                 "WHATSAPP_PHONE_NUMBER_ID": "ci-only-phone-number-id",
+                "DATABASE_URL": "postgres://ci:ci@127.0.0.1:5432/ci",
             }
         )
         self.assertNotEqual(result.returncode, 0)
