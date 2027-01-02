@@ -89,6 +89,11 @@ if DATABASE_URL:
         sslmode = str(options.get("sslmode") or DATABASE_SSLMODE or "").strip()
         if not sslmode and not DEBUG:
             sslmode = "require"
+        if not DEBUG and sslmode not in {"require", "verify-ca", "verify-full"}:
+            raise ImproperlyConfigured(
+                "sslmode must be require, verify-ca, or verify-full when DJANGO_DEBUG is off. "
+                "Fix: use require, verify-ca, or verify-full in DATABASE_URL or DATABASE_SSLMODE."
+            )
         if sslmode:
             options["sslmode"] = sslmode
         if options:

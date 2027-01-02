@@ -88,6 +88,40 @@ class DatabaseSettingsTests(SimpleTestCase):
         )
         self.assertEqual(database["OPTIONS"]["sslmode"], "verify-full")
 
+    def test_production_rejects_sslmode_that_allows_plain_connections(self):
+        cases = (
+            {
+                **PRODUCTION_ENV,
+                "DATABASE_URL": (
+                    "postgres://farm:farm@db.example:5432/farm_assistant?sslmode=disable"
+                ),
+            },
+            {
+                **PRODUCTION_ENV,
+                "DATABASE_URL": (
+                    "postgres://farm:farm@db.example:5432/farm_assistant?sslmode=prefer"
+                ),
+            },
+            {
+                **PRODUCTION_ENV,
+                "DATABASE_URL": "postgres://farm:farm@db.example:5432/farm_assistant",
+                "DATABASE_SSLMODE": "disable",
+            },
+            {
+                **PRODUCTION_ENV,
+                "DATABASE_URL": "postgres://farm:farm@db.example:5432/farm_assistant",
+                "DATABASE_SSLMODE": "prefer",
+            },
+        )
+        for extra_env in cases:
+            with self.subTest(extra_env=extra_env):
+                result = self.run_python(extra_env, PRINT_DATABASE)
+                self.assertNotEqual(result.returncode, 0)
+                combined = result.stdout + result.stderr
+                self.assertIn("sslmode", combined)
+                self.assertNotIn('"sslmode": "disable"', combined)
+                self.assertNotIn('"sslmode": "prefer"', combined)
+
     def test_url_credentials_are_decoded(self):
         database = self.load_database(
             {
