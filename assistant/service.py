@@ -12,6 +12,7 @@ from assistant.expense_query import (
     question_kind,
 )
 from assistant.replies import (
+    ask_again,
     ask_correction,
     ask_farm,
     ask_yes_or_no,
@@ -35,9 +36,9 @@ from assistant.replies import (
     saved,
     unknown_phone,
 )
-from extraction.dates import parse_day_only, parse_relative_date
+from extraction.dates import parse_expected_date, parse_past_date, parse_past_day
 from extraction.factory import get_extractor
-from extraction.schema import ExtractionError
+from extraction.schema import EXPECTED_DATE_FIELDS, ExtractionError
 from herd.models import Expense, FarmPhoneSession, FarmUser, Lot, Vaccination, Weighing
 from herd.permissions import can_record, can_view
 from herd.phones import normalize_phone
@@ -405,7 +406,7 @@ def _handle_collecting(conversation, user, inbound, text, today) -> str:
         if parsed is None:
             inbound.status = InboundMessage.Status.NEEDS_INFO
             lot = _lot_by_code(user, fields.get("lot_code"))
-            return prompt_for(field, lot.name if lot else "")
+            return ask_again(prompt_for(field, lot.name if lot else ""))
         fields[field] = parsed
 
     draft["fields"] = fields
@@ -552,8 +553,11 @@ def _parse_lot_answer(text: str):
 def _parse_field(field: str, text: str, today: date):
     if field == "lot_code":
         return _parse_lot_answer(text)
-    if field in {"weighed_on", "applied_on", "spent_on", "next_dose_on", "due_on"}:
-        parsed = parse_relative_date(text, today) or parse_day_only(text, today)
+    if field in EXPECTED_DATE_FIELDS:
+        parsed = parse_expected_date(text, today)
+        return parsed.isoformat() if parsed else None
+    if field in {"weighed_on", "applied_on", "spent_on"}:
+        parsed = parse_past_date(text, today) or parse_past_day(text, today)
         return parsed.isoformat() if parsed else None
     if field in {"avg_weight_kg", "amount"}:
         return parse_decimal_answer(text)
