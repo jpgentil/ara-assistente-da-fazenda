@@ -12,6 +12,7 @@ from assistant.expense_query import (
     question_kind,
 )
 from assistant.replies import (
+    ask_again,
     ask_correction,
     ask_farm,
     ask_yes_or_no,
@@ -405,7 +406,7 @@ def _handle_collecting(conversation, user, inbound, text, today) -> str:
         if parsed is None:
             inbound.status = InboundMessage.Status.NEEDS_INFO
             lot = _lot_by_code(user, fields.get("lot_code"))
-            return prompt_for(field, lot.name if lot else "")
+            return ask_again(prompt_for(field, lot.name if lot else ""))
         fields[field] = parsed
 
     draft["fields"] = fields

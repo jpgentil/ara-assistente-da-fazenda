@@ -1,3 +1,4 @@
+import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -202,19 +203,35 @@ def confirmation(draft: dict, lot_name: str) -> str:
     return f"Entendi: {body}. Confirma? Responda sim ou não."
 
 
+APPROX_RE = re.compile(
+    r"\b(?:uns|umas|cerca|aproximadamente|aprox|mais\s+ou\s+menos|por\s+volta|quase)\b|[~]"
+)
+NUMBER_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)*")
+THOUSANDS_RE = re.compile(r"\d{1,3}(?:\.\d{3})+")
+PLAIN_INT_RE = re.compile(r"\d+")
+UNIT_RE = re.compile(r"r\$|reais|quilo?s?|kg|cabe[cç]as?")
+
+
+def _plain_answer(text: str) -> str:
+    return (text or "").strip().lower()
+
+
+def _number_tokens(text: str) -> list[str]:
+    return NUMBER_TOKEN_RE.findall(text)
+
+
 def parse_decimal_answer(text: str):
-    cleaned = (
-        text.lower()
-        .replace("r$", "")
-        .replace("reais", "")
-        .replace("kg", "")
-        .replace("quilos", "")
-        .replace("quilo", "")
-        .strip()
-    )
-    cleaned = cleaned.replace(" ", "")
-    if not cleaned:
+    lowered = _plain_answer(text)
+    if not lowered or APPROX_RE.search(lowered):
         return None
+    cleaned = UNIT_RE.sub(" ", lowered)
+    tokens = _number_tokens(cleaned)
+    if len(tokens) != 1:
+        return None
+    leftover = NUMBER_TOKEN_RE.sub(" ", cleaned)
+    if re.search(r"[^\W\d_]", leftover):
+        return None
+    cleaned = tokens[0]
     if cleaned.count(",") == 1 and cleaned.count(".") >= 1:
         cleaned = cleaned.replace(".", "").replace(",", ".")
     elif cleaned.count(",") == 1:
@@ -235,10 +252,19 @@ def parse_decimal_answer(text: str):
 
 
 def parse_int_answer(text: str):
-    digits = "".join(ch for ch in text if ch.isdigit())
-    if not digits:
+    lowered = _plain_answer(text)
+    if not lowered or APPROX_RE.search(lowered):
         return None
-    value = int(digits)
+    tokens = _number_tokens(lowered)
+    if len(tokens) != 1:
+        return None
+    token = tokens[0]
+    if THOUSANDS_RE.fullmatch(token):
+        value = int(token.replace(".", ""))
+    elif PLAIN_INT_RE.fullmatch(token):
+        value = int(token)
+    else:
+        return None
     if value <= 0:
         return None
     return value
