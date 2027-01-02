@@ -146,6 +146,12 @@ class FakeExtractorTests(SimpleTestCase):
         self.assertEqual(result.fields["area_ha"], "15")
         self.assertEqual(result.fields["variety"], "AG 1051")
         self.assertEqual(result.fields["planted_on"], "2026-12-29")
+        thousands = self.extract("Plantei milho no talhão 1 hoje, 1.234,56 ha")
+        self.assertEqual(thousands.fields["area_ha"], "1234.56")
+        big = self.extract("Plantei milho no talhão 1 hoje, 10.000,5 ha")
+        self.assertEqual(big.fields["area_ha"], "10000.5")
+        ambiguous = self.extract("Plantei milho no talhão 1 hoje, 12,345 ha")
+        self.assertNotIn("area_ha", ambiguous.fields)
 
     def test_harvest_extracts_crop_and_plot(self):
         result = self.extract("Colhi a soja do talhão 1 hoje")

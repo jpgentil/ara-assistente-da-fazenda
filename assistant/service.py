@@ -1,6 +1,6 @@
 import re
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -41,6 +41,7 @@ from assistant.replies import (
 )
 from extraction.dates import parse_day_only, parse_relative_date
 from extraction.factory import get_extractor
+from extraction.numbers import normalize_area_ha, parse_area_ha_number
 from extraction.schema import ExtractionError
 from herd.models import (
     Expense,
@@ -78,6 +79,8 @@ RECORD_BY_INTENT = {
     "vaccination": Vaccination,
     "handling": Handling,
     "pasture": PastureWork,
+    "planting": Planting,
+    "harvest": Harvest,
     "expense": Expense,
 }
 
@@ -558,6 +561,16 @@ def _normalize_draft(user, draft) -> dict:
         pasture = _pasture_by_name(user, fields.get("pasture_name"))
         if pasture is not None and pasture.farm_id == user.farm_id:
             fields["pasture_name"] = pasture.name
+    if intent in {"planting", "harvest"} and fields.get("plot_name"):
+        plot = _plot_by_name(user, fields.get("plot_name"))
+        if plot is not None and plot.farm_id == user.farm_id:
+            fields["plot_name"] = plot.name
+    if intent == "planting" and fields.get("area_ha") not in (None, ""):
+        parsed_area = normalize_area_ha(fields.get("area_ha"))
+        if parsed_area is None:
+            fields.pop("area_ha", None)
+        else:
+            fields["area_ha"] = parsed_area
     lot = _lot_by_code(user, fields.get("lot_code"))
     if lot is not None and lot.farm_id == user.farm_id:
         fields["lot_code"] = lot.code
@@ -760,7 +773,7 @@ def _parse_field(field: str, text: str, today: date):
         parsed = parse_relative_date(text, today) or parse_day_only(text, today)
         return parsed.isoformat() if parsed else None
     if field == "area_ha":
-        return _parse_area_ha(text)
+        return parse_area_ha_number(text)
     if field in {"avg_weight_kg", "amount"}:
         return parse_decimal_answer(text)
     if field == "heads_weighed":
@@ -796,53 +809,6 @@ def _parse_field(field: str, text: str, today: date):
             return _normalize_pasture_kind(value)
         return value or None
     return None
-
-
-def _parse_area_ha(text: str):
-    cleaned = (
-        (text or "")
-        .lower()
-        .replace("hectares", "")
-        .replace("hectare", "")
-        .replace("ha", "")
-        .replace(" ", "")
-        .strip()
-    )
-    if not cleaned:
-        return None
-    if cleaned.count(",") == 1 and cleaned.count(".") >= 1:
-        whole, fraction = cleaned.split(",", 1)
-        if not re.fullmatch(r"\d{1,3}(?:\.\d{3})*", whole) or not re.fullmatch(
-            r"\d{1,2}", fraction
-        ):
-            return None
-        cleaned = whole.replace(".", "") + "." + fraction
-    elif cleaned.count(",") == 1:
-        whole, fraction = cleaned.split(",", 1)
-        if not whole.isdigit() or not re.fullmatch(r"\d{1,2}", fraction):
-            return None
-        cleaned = whole + "." + fraction
-    elif cleaned.count(".") > 1 or (
-        cleaned.count(".") == 1
-        and len(cleaned.split(".")[-1]) == 3
-        and cleaned.split(".")[0].isdigit()
-    ):
-        if not re.fullmatch(r"\d{1,3}(?:\.\d{3})+", cleaned):
-            return None
-        cleaned = cleaned.replace(".", "")
-    elif cleaned.count(".") == 1:
-        whole, fraction = cleaned.split(".", 1)
-        if not whole.isdigit() or not re.fullmatch(r"\d{1,2}", fraction):
-            return None
-    elif not cleaned.isdigit():
-        return None
-    try:
-        value = Decimal(cleaned)
-    except (InvalidOperation, ValueError):
-        return None
-    if value <= 0:
-        return None
-    return format(value, "f")
 
 
 def _normalize_pasture_kind(value: str) -> str | None:

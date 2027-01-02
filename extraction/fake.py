@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 
 from extraction.base import Extractor
 from extraction.dates import parse_day_only, parse_relative_date
+from extraction.numbers import parse_area_ha_number
 from extraction.schema import Extraction, validate_extraction
 
 CATEGORY_WORDS = (
@@ -96,10 +97,10 @@ def _plot_name(lowered: str) -> str | None:
 
 
 def _area_ha(lowered: str) -> str | None:
-    match = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:ha|hectares?)\b", lowered)
+    match = re.search(r"([\d.,]+)\s*(?:ha|hectares?)\b", lowered)
     if not match:
         return None
-    return _br_number(match.group(1))
+    return parse_area_ha_number(match.group(1))
 
 
 def _variety(text: str) -> str | None:

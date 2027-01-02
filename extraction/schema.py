@@ -2,6 +2,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from extraction.numbers import normalize_area_ha
+
 INTENTS = {
     "weighing",
     "vaccination",
@@ -135,6 +137,10 @@ def validate_extraction(payload: dict) -> Extraction:
             continue
         if key in DATE_FIELDS:
             fields[key] = _parse_date(value)
+        elif key == "area_ha":
+            parsed_area = normalize_area_ha(value)
+            if parsed_area:
+                fields[key] = parsed_area
         elif key in DECIMAL_FIELDS:
             fields[key] = _parse_decimal(value)
         elif key in INT_FIELDS:
