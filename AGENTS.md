@@ -13,6 +13,10 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | Do not change expected answers in `tests/golden/` to make a change pass; only add cases | Review by `@jpgentil` through `.github/CODEOWNERS` |
 | A date said without a year is the latest past one for what happened and the next one for due dates; an event is never saved in the future | `tests.golden` with `tests/golden/records.json` |
 | Duplicate messages are idempotent | `herd.tests.Phase1AssistantTests.test_duplicate_external_id_does_not_create_two_records` |
+| A message that fails leaves nothing half done and is processed when it is delivered again, unless the conversation already moved on | `herd.test_delivery.DeliveryTests` |
+| Messages from one person are handled one at a time | `herd.test_delivery.SimultaneousDeliveryTests` on PostgreSQL |
+| A value the database cannot store is asked again before the confirmation | `herd.test_delivery.DeliveryTests.test_value_that_does_not_fit_is_asked_again_before_the_confirmation` |
+| One open pull request at a time may change the conversation flow; do not stack pull requests | Review |
 | Secrets only in environment variables | Gitleaks in `./scripts/check.sh` |
 | Lint and format | `ruff check` and `ruff format --check` |
 | Static security analysis | Bandit |
@@ -37,4 +41,6 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | Stack work in checkable units | `.cursor/skills/principle-sequence-verifiable-units/SKILL.md` |
 | Encode a repeated lesson as a check | `.cursor/skills/principle-encode-lessons-in-structure/SKILL.md` |
 | Fix the root cause | `.cursor/skills/principle-fix-root-causes/SKILL.md` |
+| Put each business rule in one place instead of one more branch | `.cursor/skills/principle-model-the-domain/SKILL.md` |
+| Simplify before adding, and delete the old path in the same change | `.cursor/skills/principle-subtract-before-you-add/SKILL.md` and `.cursor/skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md` |
 | Duplicate inbound messages stay idempotent | `.cursor/skills/principle-make-operations-idempotent/SKILL.md` |

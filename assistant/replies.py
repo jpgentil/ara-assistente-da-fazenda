@@ -136,6 +136,10 @@ def extraction_failed() -> str:
     return "Não consegui entender agora. Pode repetir?"
 
 
+def ask_to_repeat() -> str:
+    return "Não consegui ler uma mensagem sua. Pode mandar de novo?"
+
+
 def ask_correction() -> str:
     return "Não salvei. O que devo corrigir?"
 

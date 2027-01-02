@@ -43,6 +43,7 @@ Quando um pull request for aberto ou receber commits:
    - expõe chave, senha ou token
    Erro crítico nunca é "ponto pequeno", nem fica para outro PR. Adicione o label `critico`, remova `automerge` e comente a mensagem enviada, a resposta recebida e a resposta certa.
    Se o PR já tem o label `critico`, repita o caso que falhou no head atual. Só remova o label se ele passou e existe um teste para ele.
+   Em PR de correção, confira se ele diz a causa raiz e se procurou o mesmo erro nos outros tipos de registro. Se não, peça isso no comentário.
 7. Classifique o risco pelo diff:
    - baixo risco: o PR não toca nenhum caminho do .github/CODEOWNERS, o CI passou e a revisão não achou problema
    - caminho sensível: o PR toca qualquer caminho do .github/CODEOWNERS
