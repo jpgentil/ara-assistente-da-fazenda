@@ -2,6 +2,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from assistant.http import ProviderUnavailable
+
 INTENTS = {"weighing", "vaccination", "expense", "unknown"}
 CONFIDENCE = {"high", "low"}
 
@@ -27,6 +29,10 @@ INT_FIELDS = {"lot_code", "heads_weighed"}
 
 
 class ExtractionError(Exception):
+    pass
+
+
+class ExtractionUnavailable(ExtractionError, ProviderUnavailable):
     pass
 
 

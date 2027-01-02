@@ -76,7 +76,7 @@ curl -X POST http://127.0.0.1:8000/webhooks/messages \
   -d '{"external_id":"msg-1","from_phone":"5595991000001","text":"Pesei o lote 1 hoje, deu média de 412 quilos"}'
 ```
 
-Se `WEBHOOK_TOKEN` estiver preenchido, envie o cabeçalho `X-Webhook-Token`. O GET `/webhooks/whatsapp` compara `hub.verify_token` com `WHATSAPP_VERIFY_TOKEN`. Fora do desenvolvimento, `WEBHOOK_TOKEN`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN` e `WHATSAPP_PHONE_NUMBER_ID` são obrigatórios, e os dois tokens do webhook precisam ser diferentes. O `POST /webhooks/whatsapp` só aceita o corpo se o cabeçalho `X-Hub-Signature-256` bater com o HMAC-SHA256 feito com `WHATSAPP_APP_SECRET`. Depois de gravar a mensagem, o adaptador responde só para o telefone de quem mandou, pela Cloud API em `https://graph.facebook.com/<versão>/<phone_number_id>/messages`. A versão padrão é `v27.0` e pode ser trocada em `WHATSAPP_GRAPH_VERSION`. O simulador local não chama a Meta.
+Se `WEBHOOK_TOKEN` estiver preenchido, envie o cabeçalho `X-Webhook-Token`. O GET `/webhooks/whatsapp` compara `hub.verify_token` com `WHATSAPP_VERIFY_TOKEN`. Fora do desenvolvimento, `WEBHOOK_TOKEN`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN` e `WHATSAPP_PHONE_NUMBER_ID` são obrigatórios, e os dois tokens do webhook precisam ser diferentes. O `POST /webhooks/whatsapp` só aceita o corpo se o cabeçalho `X-Hub-Signature-256` bater com o HMAC-SHA256 feito com `WHATSAPP_APP_SECRET`. O webhook só grava a mensagem e responde 200; o worker processa e responde só para o telefone de quem mandou, pela Cloud API em `https://graph.facebook.com/<versão>/<phone_number_id>/messages`. A versão padrão é `v27.0` e pode ser trocada em `WHATSAPP_GRAPH_VERSION`. O simulador local não chama a Meta.
 
 Áudio no formato interno:
 
@@ -104,6 +104,9 @@ Com `DJANGO_DEBUG=0`, `DATABASE_URL` é obrigatória e precisa apontar para Post
 - `EXTRACTION_PROVIDER=fake` ou `openai`
 - `TRANSCRIPTION_PROVIDER=fake` ou `whisper`
 
+- `DATABASE_POOL_SIZE`: máximo de conexões do app em cada processo. O padrão é 4.
+- `WORKER_CONCURRENCY`: quantas mensagens cada worker trata ao mesmo tempo. O padrão é 20.
+
 Chaves ficam só no ambiente. Veja `.env.example`.
 
 Backup do PostgreSQL, sem depender do provedor:
@@ -113,6 +116,42 @@ pg_dump --format=custom --file="farm-$(date +%F).dump" "$DATABASE_URL"
 ```
 
 Agende esse comando, por exemplo no cron, e guarde o arquivo fora da máquina do app. Para restaurar: `pg_restore --clean --dbname="$DATABASE_URL" farm-AAAA-MM-DD.dump`.
+
+## Blocos e escala
+
+Com PostgreSQL, a mensagem do WhatsApp passa por cinco blocos. Cada um entrega ao próximo um dado já salvo.
+
+| Bloco | O que faz | Como cresce |
+| --- | --- | --- |
+| Receber | Confere a assinatura, grava a mensagem e a tarefa juntas e responde 200 | Mais processos web |
+| Fila | Guarda as tarefas no PostgreSQL, em ordem para cada telefone | PostgreSQL maior |
+| Entender | Chama a transcrição e a IA sem conexão nem transação abertas | Mais workers ou `WORKER_CONCURRENCY` maior |
+| Decidir | Salva registro, resposta e tarefa de envio em uma transação curta | Junto com o bloco anterior |
+| Responder | Envia ao WhatsApp, com novas tentativas próprias | Mais workers de envio |
+
+O webhook não responde ao fazendeiro sozinho. Em produção, deixe pelo menos um worker sempre ligado, em um processo separado do web:
+
+```bash
+python manage.py process_messages
+```
+
+Para crescer, ligue mais workers. Também dá para separar os blocos:
+
+```bash
+python manage.py process_messages --queues messages
+```
+
+```bash
+python manage.py process_messages --queues replies maintenance --concurrency 5
+```
+
+A fila `maintenance` precisa estar em pelo menos um worker. Ela recupera tarefas de um worker que caiu e escreve no log, a cada minuto, quantas mensagens esperam e há quantos segundos espera a mais antiga. Se esse tempo cresce, ligue mais workers.
+
+Cada worker abre até `DATABASE_POOL_SIZE` conexões do app, mais até 4 da fila. A soma de todos os processos precisa caber no `max_connections` do PostgreSQL. A fila usa `LISTEN/NOTIFY`, então um pooler externo precisa estar em modo de sessão.
+
+Se a IA ou o envio falha, o sistema tenta mais 4 vezes, com espera de 3, 9, 27 e 81 segundos. As próximas mensagens da mesma pessoa esperam. Se a IA não voltar, a pessoa recebe `Não consegui ler uma mensagem sua. Pode mandar de novo?`. Se um worker cai no meio de um envio, a mesma resposta pode chegar duas vezes, mas o registro não é salvo de novo.
+
+Com SQLite não há fila: o webhook do WhatsApp processa na hora. O simulador e o webhook interno também respondem na hora, nos dois bancos.
 
 ## Exemplos
 

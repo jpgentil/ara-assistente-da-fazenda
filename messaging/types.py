@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 
 
-@dataclass
+@dataclass(frozen=True)
 class AudioInput:
     external_id: str = ""
     mime_type: str = ""

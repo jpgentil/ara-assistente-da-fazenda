@@ -10,6 +10,8 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from assistant.service import handle_inbound
 from messaging.adapters import InternalAdapter, WhatsAppAdapter
+from messaging.tasks import enqueue_message
+from messaging.types import InternalMessage
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +64,13 @@ def internal_webhook(request):
     return JsonResponse({"reply": reply})
 
 
+def accept(message: InternalMessage) -> None:
+    if settings.MESSAGE_QUEUE:
+        enqueue_message(message)
+    else:
+        WhatsAppAdapter.send_text(message.phone, handle_inbound(message))
+
+
 @csrf_exempt
 @require_http_methods(["GET", "POST"])
 def whatsapp_webhook(request):
@@ -84,18 +93,11 @@ def whatsapp_webhook(request):
     except json.JSONDecodeError:
         return JsonResponse({"error": "invalid payload"}, status=400)
 
-    replies = []
     failed = False
     for message in WhatsAppAdapter.parse_messages(payload):
         try:
-            reply = handle_inbound(message)
+            accept(message)
         except Exception:
             logger.exception("Inbound message failed and waits for redelivery.")
             failed = True
-            continue
-        try:
-            WhatsAppAdapter.send_text(message.phone, reply)
-        except Exception:
-            logger.warning("WhatsApp send status=error message_id=")
-        replies.append({"external_id": message.external_id, "reply": reply})
-    return JsonResponse({"ok": not failed, "replies": replies}, status=500 if failed else 200)
+    return JsonResponse({"ok": not failed}, status=500 if failed else 200)

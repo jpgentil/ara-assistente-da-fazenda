@@ -35,4 +35,6 @@ curl -X POST http://127.0.0.1:8000/webhooks/messages \
   -d '{"external_id":"verify-1","from_phone":"5595991000001","text":"Pesei o lote 1 hoje, deu média de 412 quilos"}'
 ```
 
+The WhatsApp webhook on PostgreSQL only queues the message. Run `python manage.py process_messages` beside the server to see the reply.
+
 Also run `python manage.py test tests.dynamic` and `./scripts/check.sh`. Report the replies and the saved rows.

@@ -7,10 +7,11 @@ import sys
 from unittest.mock import patch
 
 from django.core.management import call_command
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 
 from herd.models import Farm, FarmUser, Lot, Vaccination
 from messaging.models import InboundMessage
+from tests.queue import empty_queue, work_the_queue
 from tests.unit.test_adapters import ACCESS_TOKEN, PHONE_NUMBER_ID, graph_http_error, graph_success
 
 APP_SECRET = "test-app-secret"
@@ -274,19 +275,22 @@ class WhatsAppProductionSecretTests(SimpleTestCase):
     WHATSAPP_PHONE_NUMBER_ID=PHONE_NUMBER_ID,
     WHATSAPP_GRAPH_VERSION="v27.0",
 )
-class WhatsAppWebhookSendTests(TestCase):
+class WhatsAppWebhookSendTests(TransactionTestCase):
     def setUp(self):
+        empty_queue()
         call_command("seed_demo", verbosity=0)
 
     def post_text(self, external_id: str, text: str, phone: str = PHONE):
         raw = json.dumps(whatsapp_payload(external_id, text, phone)).encode("utf-8")
-        return self.client.post(
+        response = self.client.post(
             "/webhooks/whatsapp",
             data=raw,
             content_type="application/json",
             HTTP_HOST="localhost",
             HTTP_X_HUB_SIGNATURE_256=sign_body(raw),
         )
+        work_the_queue()
+        return response
 
     def test_reply_is_sent_only_to_the_sender_on_that_farm(self):
         other = Farm.objects.create(name="Outra Fazenda")

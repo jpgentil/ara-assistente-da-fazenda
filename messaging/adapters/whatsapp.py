@@ -58,14 +58,14 @@ class WhatsAppAdapter:
         )
 
     @staticmethod
-    def send_text(phone: str, text: str) -> None:
+    def send_text(phone: str, text: str) -> bool:
         token = str(getattr(settings, "WHATSAPP_ACCESS_TOKEN", "") or "").strip()
         phone_number_id = str(getattr(settings, "WHATSAPP_PHONE_NUMBER_ID", "") or "").strip()
         version = str(getattr(settings, "WHATSAPP_GRAPH_VERSION", "") or "v27.0").strip() or "v27.0"
         recipient = str(phone or "").strip()
         body_text = str(text or "").strip()
         if not token or not phone_number_id or not recipient or not body_text:
-            return
+            return True
 
         payload = json.dumps(
             {
@@ -93,26 +93,27 @@ class WhatsAppAdapter:
                     raw = response.read().decode("utf-8") or "{}"
                 message_id = WhatsAppAdapter._message_id(raw)
                 logger.info("WhatsApp send status=%s message_id=%s", status, message_id)
-                return
+                return True
             except urllib.error.HTTPError as exc:
                 status = exc.code
                 with contextlib.suppress(OSError):
                     exc.close()
                 if 400 <= status < 500:
                     logger.warning("WhatsApp send status=%s message_id=", status)
-                    return
+                    return status != 429
                 if attempt == 0 and 500 <= status <= 599:
                     continue
                 logger.warning("WhatsApp send status=%s message_id=", status)
-                return
+                return False
             except (TimeoutError, urllib.error.URLError, OSError):
                 if attempt == 0:
                     continue
                 logger.warning("WhatsApp send status=timeout message_id=")
-                return
+                return False
             except (ValueError, json.JSONDecodeError, TypeError, KeyError):
                 logger.warning("WhatsApp send status=invalid message_id=")
-                return
+                return True
+        return False
 
     @staticmethod
     def _message_id(raw: str) -> str:

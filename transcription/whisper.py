@@ -7,7 +7,7 @@ from django.conf import settings
 
 from assistant.http import urlopen_https
 from messaging.types import AudioInput
-from transcription.base import Transcriber, TranscriptionError
+from transcription.base import Transcriber, TranscriptionError, TranscriptionUnavailable
 
 
 class WhisperTranscriber(Transcriber):
@@ -45,9 +45,9 @@ class WhisperTranscriber(Transcriber):
         try:
             with urlopen_https(request, timeout=60) as response:
                 payload = json.loads(response.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise TranscriptionUnavailable("transcription provider is unavailable") from exc
         except (
-            urllib.error.URLError,
-            TimeoutError,
             ValueError,
             json.JSONDecodeError,
         ) as exc:

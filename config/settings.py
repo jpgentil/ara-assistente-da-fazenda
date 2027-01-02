@@ -96,10 +96,12 @@ if DATABASE_URL:
             )
         if sslmode:
             options["sslmode"] = sslmode
-        if options:
-            database["OPTIONS"] = options
-        else:
-            database.pop("OPTIONS", None)
+        options["pool"] = {
+            "min_size": 1,
+            "max_size": int(os.environ.get("DATABASE_POOL_SIZE", "4")),
+        }
+        database["OPTIONS"] = options
+        database["CONN_HEALTH_CHECKS"] = True
     DATABASES = {"default": database}
 elif DEBUG:
     DATABASES = {
@@ -114,6 +116,11 @@ else:
         "DATABASE_URL must be set when DJANGO_DEBUG is off. "
         "Fix: set a postgres:// or postgresql:// URL in the environment."
     )
+
+MESSAGE_QUEUE = DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql"
+if MESSAGE_QUEUE:
+    INSTALLED_APPS.insert(0, "procrastinate.contrib.django")
+WORKER_CONCURRENCY = int(os.environ.get("WORKER_CONCURRENCY", "20"))
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
