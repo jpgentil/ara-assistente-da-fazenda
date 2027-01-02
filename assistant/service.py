@@ -8,6 +8,7 @@ from assistant import clock
 from assistant.expense_query import (
     UnsupportedQuestion,
     category_matches,
+    has_period_reference,
     parse_expense_query,
     question_kind,
 )
@@ -17,9 +18,11 @@ from assistant.replies import (
     ask_farm,
     ask_yes_or_no,
     audio_failed,
+    cancelled_without_saving,
     confirmation,
     empty_message,
     expense_list,
+    expense_period_unknown,
     expense_question_unsupported,
     expense_total,
     extraction_failed,
@@ -222,6 +225,8 @@ def _handle_financial_query(
         query = parse_expense_query(text, today)
     except UnsupportedQuestion:
         inbound.status = InboundMessage.Status.NEEDS_INFO
+        if has_period_reference(text):
+            return expense_period_unknown()
         return expense_question_unsupported()
 
     expenses = Expense.objects.filter(farm=user.farm)
@@ -237,6 +242,9 @@ def _handle_financial_query(
         expenses = expenses.filter(spent_on__range=(query.period.start, query.period.end))
         scope.append(query.period.label)
     if query.category_words:
+        if has_period_reference("", query.category_words):
+            inbound.status = InboundMessage.Status.NEEDS_INFO
+            return expense_period_unknown()
         known = Expense.objects.filter(farm=user.farm).values_list("category", flat=True)
         matching = sorted({name for name in known if category_matches(name, query.category_words)})
         if not matching:
@@ -375,6 +383,14 @@ def _handle_collecting(conversation, user, inbound, text, today) -> str:
         return denied
     field = conversation.pending_field
     fields = dict(draft.get("fields") or {})
+
+    if field == "amount" and is_no(text):
+        conversation.state = Conversation.State.IDLE
+        conversation.draft = {}
+        conversation.pending_field = ""
+        conversation.save()
+        inbound.status = InboundMessage.Status.REJECTED
+        return cancelled_without_saving()
 
     if field == "lot_or_general":
         if _clears_expense_lot(text) or "geral" in text.lower():

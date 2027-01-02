@@ -55,12 +55,24 @@ def expense_question_unsupported() -> str:
     )
 
 
+def expense_period_unknown() -> str:
+    return "De qual período? Diga um dia, uma semana, um mês ou um ano."
+
+
+def cancelled_without_saving() -> str:
+    return "Não salvei nada."
+
+
 def _scope_suffix(scope) -> str:
     return f" ({', '.join(scope)})" if scope else ""
 
 
 def expense_total(amount, scope=()) -> str:
-    return f"Total das despesas{_scope_suffix(scope)}: {format_money(amount)}."
+    if not scope:
+        return f"Total das despesas: {format_money(amount)}."
+    label = ", ".join(scope)
+    preposition = "do" if len(scope) == 1 and scope[0].lower().startswith("lote ") else "de"
+    return f"Total {preposition} {label}: {format_money(amount)}."
 
 
 def _leftover_expenses(count: int) -> str:

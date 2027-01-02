@@ -198,6 +198,15 @@ class FarmRoleAssistantTests(TestCase):
         self.assertEqual(reply, "Qual foi o valor?")
         self.assertEqual(Expense.objects.count(), 0)
 
+    def test_no_while_asking_the_amount_cancels_and_saves_nothing(self):
+        send("gastei 300 no diesel", "own-cancel-1")
+        reply = send("não", "own-cancel-2")
+        self.assertIn("não salvei", reply.lower())
+        self.assertNotIn("Qual foi o valor", reply)
+        self.assertEqual(Expense.objects.count(), 0)
+        reply = send("Qual o total das despesas?", "own-cancel-3")
+        self.assertNotIn("Qual foi o valor", reply)
+
     def test_owner_month_spending_question_is_a_query(self):
         lot = Lot.objects.get(farm=self.farm, code=1)
         Expense.objects.create(
