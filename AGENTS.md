@@ -10,6 +10,8 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | On `não`, ask for a correction | `herd.tests.Phase1AssistantTests.test_no_asks_for_correction_and_does_not_save` |
 | Never invent value, date, or lot | `tests.unit.test_service_rules` and `herd.tests.Phase1AssistantTests.test_missing_lot_is_asked_and_nothing_is_invented` |
 | Each record type is declared once in `assistant/records.py`; `assistant/service.py` names no record type | `tests.unit.test_records` |
+| Spoken numbers and lots are read only in `extraction/values.py`, and dates only in `extraction/dates.py` | `scripts/check_single_reader.py` |
+| A number, date, or lot that can be read in two ways is asked again, never chosen; the answer, the opening message, and the question read it the same way | `tests.unit.test_values` and `tests.golden` with `tests/golden/records.json` |
 | Every record type passes the same conversations: each missing field, correction, `sim`, repeated message, lot of another farm | `tests.unit.test_records` |
 | A spending answer covers exactly what was asked; an unknown filter never shows a total | `tests.golden` with `tests/golden/expense_questions.json` |
 | Do not change expected answers in `tests/golden/` to make a change pass; only add cases | Review by `@jpgentil` through `.github/CODEOWNERS` |

@@ -51,6 +51,9 @@
     {"question": "quais despesas do lote 1?", "total": "R$ 100"}
   ],
   "not_answered": [
+    "quanto gastei, não é do lote 1?",
+    "quanto gastei no lote 3, não no lote 1?",
+    "quanto gastei hoje ou ontem?",
     "quanto gastei no lote um?",
     "quanto gastei no lote 1 e 3?",
     "quanto gastei no lote 1 e no lote 3?",

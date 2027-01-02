@@ -6,7 +6,16 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", ".mypy_cache", ".ruff_cache", "htmlcov"}
+SKIP_DIRS = {
+    ".git",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".hypothesis",
+    ".mypy_cache",
+    ".ruff_cache",
+    "htmlcov",
+}
 PYTHON_SUFFIXES = {".py"}
 HASH_SUFFIXES = {".yml", ".yaml", ".toml", ".sh"}
 HASH_NAMES = {".gitignore", ".gitleaks.toml", "CODEOWNERS"}

@@ -60,7 +60,7 @@ python manage.py test tests.golden
 python manage.py test tests.dynamic
 ```
 
-`tests.unit` cobre funções isoladas: datas, JSON da extração, respostas, adaptadores e regras de campos faltando.
+`tests.unit` cobre funções isoladas: datas, JSON da extração, respostas, adaptadores e regras de campos faltando. `tests.unit.test_values` gera números, lotes e datas com Hypothesis, sempre os mesmos, e confere que o lido é o que foi escrito.
 
 `tests.golden` confere a tabela `tests/golden/expense_questions.json`: perguntas de fazendeiro e a resposta certa. Se a pergunta traz um filtro que o assistente não entende, ele não pode mostrar um total. Cada erro que escapar vira uma linha nova nessa tabela. A tabela `tests/golden/records.json` faz o mesmo para os registros: a confirmação precisa repetir a data e o número que o fazendeiro disse.
 
@@ -160,6 +160,14 @@ Com SQLite não há fila: o webhook do WhatsApp processa na hora. O simulador e 
 - `Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias`
 
 Se faltar um dado, o assistente pergunta. `vence dia 10` vira a data completa na confirmação, e o registro só entra depois do `sim`.
+
+O que o assistente entende nas respostas:
+
+- Número: `1900`, `1.900`, `1.900,50`, `412,5` ou `412.5`. O ponto separa o milhar só em grupos de três, e há no máximo duas casas depois da vírgula
+- Data: `hoje`, `ontem`, `anteontem`, `10/11`, `10/11/2026`, `dia 5`, `5 de novembro` ou `1º de novembro de 2025`
+- Lote: `lote 2`, ou só `2` quando ele pergunta o lote. Em `não é do lote 1, é do lote 2`, vale o lote 2
+
+Na dúvida ele pergunta de novo e não escolhe. Exemplos: `1,900`, `-300`, `lote 1 ou lote 2`, `ontem ou hoje`.
 
 A despesa de sal acima não cita lote, então a confirmação fala em despesa geral da fazenda. Se a mensagem citar um lote, a despesa fica nesse lote.
 

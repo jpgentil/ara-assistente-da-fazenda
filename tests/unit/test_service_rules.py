@@ -2,7 +2,8 @@ from datetime import date
 
 from django.test import SimpleTestCase
 
-from assistant.records import RECORDS, Draft, read_lot
+from assistant.records import RECORDS, Draft
+from extraction.values import read_lot_answer
 
 TODAY = date(2026, 12, 30)
 
@@ -75,7 +76,7 @@ class ServiceRuleTests(SimpleTestCase):
         self.assertEqual(missing, ["next_dose_on"])
 
     def test_field_answers_are_parsed_without_guessing(self):
-        self.assertEqual(read_lot("lote 1"), 1)
+        self.assertEqual(read_lot_answer("lote 1"), 1)
         self.assertEqual(
             RECORDS["expense"].field("spent_on").read_answer("hoje", TODAY), "2026-12-30"
         )

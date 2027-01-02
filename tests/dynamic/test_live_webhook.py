@@ -4,7 +4,7 @@ from django.core.management import call_command
 from django.test import LiveServerTestCase, override_settings
 
 from assistant.clock import today
-from extraction.dates import next_day_of_month
+from extraction.dates import read_expected_date
 from herd.models import Expense, Vaccination, Weighing
 from messaging.models import InboundMessage
 from tests.dynamic.http import request_json
@@ -78,7 +78,7 @@ class LiveWebhookTests(LiveServerTestCase):
         _, body = self.post_message("live-e2", "hoje")
         self.assertIn("já foi paga", body["reply"])
         _, body = self.post_message("live-e3", "não")
-        due = next_day_of_month(10, self.today)
+        due = read_expected_date("dia 10", self.today)
         self.assertIn("despesa geral da fazenda", body["reply"])
         self.assertIn("R$ 1.900", body["reply"])
         self.assertIn(due.strftime("%d/%m/%Y"), body["reply"])
