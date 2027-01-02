@@ -36,7 +36,18 @@ class ReplyHelperTests(SimpleTestCase):
         self.assertIsNone(parse_decimal_answer("muito"))
         self.assertIsNone(parse_decimal_answer("0"))
         self.assertEqual(parse_int_answer("50 cabeças"), 50)
+        self.assertEqual(parse_int_answer("30"), 30)
+        self.assertEqual(parse_int_answer("30 cabeças"), 30)
+        self.assertEqual(parse_int_answer("1.200"), 1200)
         self.assertIsNone(parse_int_answer("nenhuma"))
+        self.assertIsNone(parse_int_answer("uns 30, 2 morreram"))
+        self.assertIsNone(parse_int_answer("30 e 2"))
+        self.assertIsNone(parse_int_answer("12,5"))
+        self.assertIsNone(parse_int_answer("uns 30"))
+        self.assertIsNone(parse_int_answer("mais ou menos 30"))
+        self.assertIsNone(parse_decimal_answer("30 e 2"))
+        self.assertIsNone(parse_decimal_answer("uns 30"))
+        self.assertIsNone(parse_decimal_answer("mais ou menos 412"))
 
     def test_confirmation_repeats_understood_fields(self):
         text = confirmation(
@@ -79,6 +90,14 @@ class ReplyHelperTests(SimpleTestCase):
         self.assertNotIn("Lote 1", general)
         self.assertIn("sim ou não", with_lot)
         self.assertIn("sim ou não", general)
+
+    def test_heads_answer_with_other_meaning_is_not_a_number(self):
+        for text in ("do lote 3", "menos de 30", "30 mil", "não sei, 30", "-30", "30%", "dia 30"):
+            with self.subTest(text=text):
+                self.assertIsNone(parse_int_answer(text))
+        for text in ("foram 30", "pesei 30 cabeças", "30 bois", "deu 30.", "30 cabeça"):
+            with self.subTest(text=text):
+                self.assertEqual(parse_int_answer(text), 30)
 
     def test_expense_list_stays_within_whatsapp_limit(self):
         rows = [(f"item-{index}", "100") for index in range(400)]
