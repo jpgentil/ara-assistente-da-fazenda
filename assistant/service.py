@@ -241,12 +241,13 @@ def _handle_financial_query(
         expenses = expenses.filter(spent_on__range=(query.period.start, query.period.end))
         scope.append(query.period.label)
     if query.category_words:
+        if has_period_reference("", query.category_words):
+            inbound.status = InboundMessage.Status.NEEDS_INFO
+            return expense_period_unknown()
         known = Expense.objects.filter(farm=user.farm).values_list("category", flat=True)
         matching = sorted({name for name in known if category_matches(name, query.category_words)})
         if not matching:
             inbound.status = InboundMessage.Status.NEEDS_INFO
-            if has_period_reference("", query.category_words):
-                return expense_period_unknown()
             return expense_question_unsupported()
         expenses = expenses.filter(category__in=matching)
         scope.insert(

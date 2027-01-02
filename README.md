@@ -131,7 +131,7 @@ Dono e gerente podem perguntar o total ou pedir a lista. A resposta cobre só o 
 Filtros que o assistente entende hoje:
 
 - Total geral, por exemplo `Qual o total das despesas?` ou `quanto gastei?`
-- Mês: `esse mês`, `mês passado`, `novembro`, `dezembro de 2025`
+- Mês: `esse mês`, `mês passado`, `novembro`, `novembro passado`, `dezembro de 2025`. `janeiro passado` perguntado em janeiro usa janeiro do ano anterior.
 - Ano: `esse ano`, `ano passado`, `2026`
 - Dia: `hoje`, `ontem`, `anteontem`, `dia 10`, `10/11`, `10/11/2026`, `5 de novembro`. `quanto gastei 10/11?` é consulta daquele dia, não registro.
 - Semana: `essa semana`, `semana passada`
@@ -140,7 +140,7 @@ Filtros que o assistente entende hoje:
 
 Lote que não existe nesta fazenda responde `Não achei esse lote nesta fazenda. De qual lote?` e não mostra total de outro lote.
 
-Se a pergunta traz um período que o assistente não entende, ele não mostra um total. A resposta é `De qual período? Diga um dia, uma semana, um mês ou um ano.` Exemplos: `trimestre`, `desde novembro`, `últimos 30 dias` e `de novembro a dezembro`.
+Se a pergunta traz um período que o assistente não entende, ele não mostra um total. A resposta é `De qual período? Diga um dia, uma semana, um mês ou um ano.` Exemplos: `trimestre`, `desde novembro`, `últimos 30 dias`, `de novembro a dezembro` e `passado` sozinho.
 
 Se a pergunta traz outro filtro que o assistente não entende, ele também não mostra um total. A resposta é `Ainda não sei separar as despesas desse jeito. Pergunte por um lote, um tipo de despesa, um dia, uma semana, um mês ou um ano.` Exemplos: lote por extenso (`lote um`) e dois lotes na mesma pergunta.
 

@@ -56,10 +56,10 @@ class FarmerQuestionTests(TestCase):
             farm=other, category="diesel", amount=Decimal("9000"), spent_on=TODAY, paid=True
         )
 
-    def ask(self, text):
+    def ask(self, text, today=TODAY):
         self.count = getattr(self, "count", 0) + 1
         payload = {"external_id": f"golden-{self.count}", "from_phone": PHONE, "text": text}
-        return handle_inbound(InternalAdapter.parse(payload), today=TODAY)
+        return handle_inbound(InternalAdapter.parse(payload), today=today)
 
     def test_answered_questions_give_the_right_total(self):
         for item in TABLE["answered"]:
@@ -106,6 +106,18 @@ class FarmerQuestionTests(TestCase):
             "Total de novembro de 2026: R$ 500.",
         )
         self.assertEqual(
+            self.ask("quanto gastei janeiro passado?"),
+            "Total de janeiro de 2026: R$ 0.",
+        )
+        self.assertEqual(
+            self.ask("quanto gastei fevereiro passado?", today=date(2027, 2, 15)),
+            "Total de fevereiro de 2026: R$ 0.",
+        )
+        self.assertEqual(
+            self.ask("quanto gastei março passado?", today=date(2027, 3, 10)),
+            "Total de março de 2026: R$ 0.",
+        )
+        self.assertEqual(
             self.ask("quanto gastei em março de 2026?"),
             "Total de março de 2026: R$ 0.",
         )
@@ -125,6 +137,10 @@ class FarmerQuestionTests(TestCase):
             "quanto gastei nos últimos 30 dias?",
             "quanto gastei sexta-feira?",
             "quanto gastei de novembro a dezembro?",
+            "quanto gastei passado?",
+            "quanto gastei no passado?",
+            "quanto gastei passada?",
+            "quanto gastei mês passado passado?",
         ):
             with self.subTest(question=question):
                 reply = self.ask(question)
@@ -132,6 +148,19 @@ class FarmerQuestionTests(TestCase):
                     reply, "De qual período? Diga um dia, uma semana, um mês ou um ano."
                 )
                 self.assertNotIn("R$", reply)
+
+    def test_passado_is_not_read_as_an_expense_category(self):
+        Expense.objects.create(
+            farm=Farm.objects.get(name="Fazenda Tabela"),
+            lot=Lot.objects.get(code=1),
+            category="ração passado",
+            amount=Decimal("60"),
+            spent_on=TODAY,
+            paid=True,
+        )
+        reply = self.ask("quanto gastei passado?")
+        self.assertEqual(reply, "De qual período? Diga um dia, uma semana, um mês ou um ano.")
+        self.assertNotIn("R$", reply)
 
     def test_two_lots_do_not_ask_which_period(self):
         reply = self.ask("quanto gastei no lote 1 e no lote 3?")

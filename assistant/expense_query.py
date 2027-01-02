@@ -81,8 +81,6 @@ FILLER_WORDS = frozenset(
         "lista",
         "listar",
         "reais",
-        "passado",
-        "passada",
     ]
 )
 PERIOD_HINTS = frozenset(
@@ -95,6 +93,8 @@ PERIOD_HINTS = frozenset(
         "retrasado",
         "retrasada",
         "feriado",
+        "passado",
+        "passada",
         "desde",
         "ate",
         "antes",
@@ -242,6 +242,8 @@ def _named_month(match: re.Match, today: date) -> Period:
     month = PLAIN_MONTHS.index(match["month"]) + 1
     if match["year"]:
         return _month(int(match["year"]), month)
+    if match["passado"]:
+        return _month(today.year if month < today.month else today.year - 1, month)
     return _month(today.year if month <= today.month else today.year - 1, month)
 
 
@@ -260,6 +262,7 @@ def _numeric_day(match: re.Match, today: date) -> Period:
 
 PLAIN_MONTHS = tuple(plain(name) for name in MONTHS)
 MONTH_NAME = rf"(?P<month>{'|'.join(PLAIN_MONTHS)})(?:\s+(?:de\s+)?(?P<year>20\d\d))?"
+MONTH_PASSADO = rf"{MONTH_NAME}(?:\s+(?P<passado>passad[oa]))?"
 PERIOD_RULES = tuple(
     (re.compile(rf"\b{pattern}\b"), build)
     for pattern, build in (
@@ -268,7 +271,7 @@ PERIOD_RULES = tuple(
             _numeric_day,
         ),
         (rf"(?:dia\s+)?(?P<day>\d{{1,2}})o?\s+de\s+{MONTH_NAME}", _named_day),
-        (rf"(?:mes\s+de\s+)?{MONTH_NAME}", _named_month),
+        (rf"(?:mes\s+de\s+)?{MONTH_PASSADO}", _named_month),
         (r"dia\s+(?P<day>\d{1,2})", lambda match, today: _latest_day(int(match["day"]), today)),
         (r"anteontem", lambda match, today: _day(today - timedelta(days=2))),
         (r"ontem", lambda match, today: _day(today - timedelta(days=1))),
