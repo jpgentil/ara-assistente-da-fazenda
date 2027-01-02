@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.core.management.base import BaseCommand
 
-from herd.models import Farm, FarmUser, Lot
+from herd.models import Farm, FarmUser, Lot, Pasture
 
 
 class Command(BaseCommand):
@@ -19,6 +19,7 @@ class Command(BaseCommand):
                 "is_active": True,
             },
         )
+        Pasture.objects.get_or_create(farm=farm, name="Piquete 1")
         lot, created = Lot.objects.get_or_create(
             farm=farm,
             code=1,

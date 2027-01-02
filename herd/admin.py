@@ -1,7 +1,17 @@
 from django import forms
 from django.contrib import admin
 
-from herd.models import Expense, Farm, FarmUser, Handling, Lot, Vaccination, Weighing
+from herd.models import (
+    Expense,
+    Farm,
+    FarmUser,
+    Handling,
+    Lot,
+    Pasture,
+    PastureWork,
+    Vaccination,
+    Weighing,
+)
 
 
 class FarmLotAdminForm(forms.ModelForm):
@@ -24,6 +34,21 @@ class HandlingAdminForm(FarmLotAdminForm):
     class Meta:
         model = Handling
         fields = "__all__"
+
+
+class PastureWorkAdminForm(forms.ModelForm):
+    class Meta:
+        model = PastureWork
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        farm_id = _valid_farm_id(self.data.get("farm") if self.is_bound else None)
+        if farm_id is None:
+            farm_id = self.instance.farm_id
+        if farm_id:
+            self.fields["lot"].queryset = Lot.objects.filter(farm_id=farm_id)
+            self.fields["pasture"].queryset = Pasture.objects.filter(farm_id=farm_id)
 
 
 def _valid_farm_id(value):
@@ -50,6 +75,13 @@ class FarmUserAdmin(admin.ModelAdmin):
     search_fields = ["name", "phone"]
 
 
+@admin.register(Pasture)
+class PastureAdmin(admin.ModelAdmin):
+    list_display = ["name", "farm"]
+    list_filter = ["farm"]
+    search_fields = ["name"]
+
+
 @admin.register(Lot)
 class LotAdmin(admin.ModelAdmin):
     list_display = ["name", "code", "farm", "head_count", "entry_date", "entry_avg_weight_kg"]
@@ -68,6 +100,14 @@ class VaccinationAdmin(admin.ModelAdmin):
     list_display = ["lot", "farm", "product", "applied_on", "next_dose_on"]
     list_filter = ["farm", "lot"]
     search_fields = ["product"]
+
+
+@admin.register(PastureWork)
+class PastureWorkAdmin(admin.ModelAdmin):
+    form = PastureWorkAdminForm
+    list_display = ["pasture", "farm", "kind", "lot", "worked_on"]
+    list_filter = ["farm", "pasture", "kind"]
+    search_fields = ["kind"]
 
 
 @admin.register(Handling)

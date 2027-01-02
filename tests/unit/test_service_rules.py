@@ -20,6 +20,22 @@ class ServiceRuleTests(SimpleTestCase):
         missing = _missing_fields("handling", {"lot_code": 1}, [])
         self.assertEqual(missing, ["kind", "done_on"])
 
+    def test_pasture_mowing_does_not_require_lot(self):
+        missing = _missing_fields(
+            "pasture",
+            {"pasture_name": "Piquete 1", "work_kind": "roçagem", "worked_on": "2026-12-30"},
+            [],
+        )
+        self.assertEqual(missing, [])
+
+    def test_pasture_entry_requires_lot_and_does_not_fill_it(self):
+        missing = _missing_fields(
+            "pasture",
+            {"pasture_name": "Piquete 1", "work_kind": "entrada", "worked_on": "2026-12-30"},
+            [],
+        )
+        self.assertEqual(missing, ["lot_code"])
+
     def test_paid_expense_does_not_require_due_date(self):
         missing = _missing_fields(
             "expense",
@@ -86,3 +102,7 @@ class ServiceRuleTests(SimpleTestCase):
         self.assertIsNone(_parse_field("kind", "   ", TODAY))
         self.assertIsNone(_parse_field("kind", "não", TODAY))
         self.assertIsNone(_parse_field("kind", "sim", TODAY))
+        self.assertEqual(_parse_field("worked_on", "hoje", TODAY), "2026-12-30")
+        self.assertEqual(_parse_field("work_kind", "roçagem", TODAY), "roçagem")
+        self.assertIsNone(_parse_field("work_kind", "não", TODAY))
+        self.assertEqual(_parse_field("pasture_name", "piquete 1", TODAY), "piquete 1")

@@ -69,3 +69,20 @@ class ExtractionSchemaTests(SimpleTestCase):
         self.assertEqual(extraction.intent, "handling")
         self.assertEqual(extraction.fields["kind"], "vermifugação")
         self.assertEqual(extraction.fields["done_on"], "2026-12-30")
+
+    def test_pasture_payload_keeps_name_kind_and_date(self):
+        extraction = validate_extraction(
+            {
+                "intent": "pasture",
+                "confidence": "high",
+                "fields": {
+                    "pasture_name": "piquete 1",
+                    "work_kind": "roçagem",
+                    "worked_on": "2026-12-30",
+                },
+            }
+        )
+        self.assertEqual(extraction.intent, "pasture")
+        self.assertEqual(extraction.fields["pasture_name"], "piquete 1")
+        self.assertEqual(extraction.fields["work_kind"], "roçagem")
+        self.assertEqual(extraction.fields["worked_on"], "2026-12-30")

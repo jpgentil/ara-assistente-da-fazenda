@@ -42,6 +42,41 @@ def _is_handling(lowered: str, kind: str | None) -> bool:
     return bool(kind) or bool(re.search(r"\bmanejo\b", lowered))
 
 
+PASTURE_KINDS = (
+    (re.compile(r"ro[cç]agem|\brocei\b|\broçou\b|\brocar\b"), "roçagem"),
+    (re.compile(r"aduba(?:ção|cao)|\badubei\b|\badubou\b|\badubar\b"), "adubação"),
+    (re.compile(r"\breforma\b"), "reforma"),
+    (re.compile(r"\bentrada\b|\bcoloquei\b|\bentrei\b|\bentrar\b"), "entrada"),
+    (re.compile(r"\bsa[ií]da\b|\btirei\b|\bsa[ií]\b"), "saída"),
+)
+
+
+def _pasture_kind(lowered: str) -> str | None:
+    for pattern, kind in PASTURE_KINDS:
+        if pattern.search(lowered):
+            return kind
+    return None
+
+
+def _pasture_name(lowered: str) -> str | None:
+    match = re.search(r"\b((?:piquete|pasto)\s+[a-z0-9áàâãéêíóôõúç]+)", lowered)
+    if not match:
+        return None
+    if match.group(1).startswith("pasto") and "troca de pasto" in lowered:
+        return None
+    return match.group(1)
+
+
+def _is_pasture(lowered: str, kind: str | None, name: str | None) -> bool:
+    if "troca de pasto" in lowered or re.search(r"\btroquei\b.+\bpasto\b", lowered):
+        return False
+    if name or re.search(r"\bpiquete\b", lowered):
+        return True
+    if kind and re.search(r"\bpasto\b", lowered):
+        return True
+    return bool(kind and re.search(r"\b(rocei|adubei|reforma)\b", lowered))
+
+
 def _affirmed_lot_code(lowered: str):
     affirmed = []
     for match in re.finditer(r"\blote\s*(\d+)\b", lowered):
@@ -72,7 +107,9 @@ def _br_number(raw: str) -> str | None:
 
 
 class FakeExtractor(Extractor):
-    def extract(self, text: str, today: date, lots: list[dict]) -> Extraction:
+    def extract(
+        self, text: str, today: date, lots: list[dict], pastures: list[dict] | None = None
+    ) -> Extraction:
         lowered = text.lower()
         fields: dict = {}
         uncertain: list[str] = []
@@ -92,6 +129,17 @@ class FakeExtractor(Extractor):
             or "r$" in lowered
         ):
             intent = "expense"
+
+        pasture_kind = _pasture_kind(lowered)
+        pasture_name = _pasture_name(lowered)
+        if pasture_kind and "troca de pasto" not in lowered:
+            fields["work_kind"] = pasture_kind
+        if intent == "unknown" and _is_pasture(lowered, pasture_kind, pasture_name):
+            intent = "pasture"
+            if pasture_name:
+                fields["pasture_name"] = pasture_name
+        elif intent == "unknown" and fields.get("work_kind"):
+            intent = "pasture"
 
         handling_kind = _handling_kind(lowered)
         if intent == "unknown" and _is_handling(lowered, handling_kind):
@@ -117,6 +165,8 @@ class FakeExtractor(Extractor):
             fields["applied_on"] = event_date.isoformat()
         elif intent == "handling" and event_date:
             fields["done_on"] = event_date.isoformat()
+        elif intent == "pasture" and event_date:
+            fields["worked_on"] = event_date.isoformat()
         elif intent == "expense" and event_date:
             fields["spent_on"] = event_date.isoformat()
         elif event_date and intent == "unknown":

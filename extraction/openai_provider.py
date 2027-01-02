@@ -12,18 +12,22 @@ from extraction.schema import Extraction, ExtractionError, validate_extraction
 SYSTEM_PROMPT = """Você extrai dados de mensagens de fazendeiros.
 Responda só com JSON neste formato:
 {
-  "intent": "weighing" | "vaccination" | "handling" | "expense" | "unknown",
+  "intent": "weighing" | "vaccination" | "handling" | "pasture" | "expense" | "unknown",
   "confidence": "high" | "low",
   "fields": {},
   "missing": [],
   "uncertain": []
 }
 Campos permitidos: lot_code, weighed_on, avg_weight_kg, heads_weighed,
-product, applied_on, next_dose_on, kind, done_on, category, amount, spent_on, due_on, paid.
-Datas em YYYY-MM-DD. Não invente valor, data, lote, peso, produto, manejo ou quantidade.
+product, applied_on, next_dose_on, kind, done_on, pasture_name, work_kind, worked_on,
+category, amount, spent_on, due_on, paid.
+Datas em YYYY-MM-DD. Não invente valor, data, lote, peso, produto, manejo, pasto ou quantidade.
 Se um dado não estiver na mensagem, omita o campo.
 No manejo, kind é o tipo dito, como vermifugação, castração, desmama, marcação ou troca de pasto.
 Se a mensagem só disser manejo, sem o tipo, omita kind.
+No pasto, work_kind é entrada, saída, roçagem, adubação ou reforma.
+pasture_name é o piquete ou pasto citado. Se não citar, omita pasture_name.
+Na entrada e na saída o lote é obrigatório. Na roçagem, adubação e reforma o lote é opcional.
 Na despesa, o lote é opcional. Se a mensagem não citar lote, omita lot_code.
 Se a correção disser que não é de lote, que é despesa geral ou que é sem lote, omita lot_code.
 Numa correção que cita lote negado e lote novo, como "não é do lote 1, é do lote 2",
@@ -36,13 +40,16 @@ hoje e ontem podem ser resolvidos com a data informada.
 
 
 class OpenAIExtractor(Extractor):
-    def extract(self, text: str, today: date, lots: list[dict]) -> Extraction:
+    def extract(
+        self, text: str, today: date, lots: list[dict], pastures: list[dict] | None = None
+    ) -> Extraction:
         if not settings.OPENAI_API_KEY:
             raise ExtractionError("OPENAI_API_KEY is not set")
 
         user_prompt = {
             "today": today.isoformat(),
             "lots": lots,
+            "pastures": pastures or [],
             "message": text,
         }
         body = json.dumps(

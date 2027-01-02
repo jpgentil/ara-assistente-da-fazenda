@@ -140,6 +140,7 @@ def saved(intent: str) -> str:
         "weighing": "Salvei a pesagem.",
         "vaccination": "Salvei a vacina.",
         "handling": "Salvei o manejo.",
+        "pasture": "Salvei o manejo de pasto.",
         "expense": "Salvei a despesa.",
     }
     return labels.get(intent, "Salvei o registro.")
@@ -147,6 +148,10 @@ def saved(intent: str) -> str:
 
 def lot_missing_on_farm() -> str:
     return "Não achei esse lote nesta fazenda. De qual lote?"
+
+
+def pasture_missing_on_farm() -> str:
+    return "Não achei esse pasto nesta fazenda. Qual o piquete ou pasto?"
 
 
 PROMPTS = {
@@ -161,6 +166,10 @@ PROMPTS = {
     "next_dose_on": "Qual a data do reforço?",
     "kind": "Qual foi o manejo?",
     "done_on": "Qual foi a data do manejo?",
+    "work_kind": "Qual foi o manejo do pasto?",
+    "worked_on": "Qual foi a data do manejo de pasto?",
+    "pasture_name": "Qual o piquete ou pasto?",
+    "pasture_confirm": "Foi no {lot_name}?",
     "category": "Qual foi a despesa?",
     "amount": "Qual foi o valor?",
     "spent_on": "Qual foi a data da compra?",
@@ -191,6 +200,13 @@ def confirmation(draft: dict, lot_name: str) -> str:
         )
     elif intent == "handling":
         body = f"manejo do {lot_name}, {fields['kind']}, {format_date(fields['done_on'])}"
+    elif intent == "pasture":
+        pasture_name = fields.get("pasture_name") or ""
+        lot_bit = f" do {lot_name}" if lot_name else ""
+        body = (
+            f"manejo de pasto{lot_bit} no {pasture_name}, {fields['work_kind']}, "
+            f"{format_date(fields['worked_on'])}"
+        )
     elif intent == "expense":
         paid = "já paga" if fields.get("paid") else "ainda não paga"
         due = ""

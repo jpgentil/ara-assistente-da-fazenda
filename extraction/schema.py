@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-INTENTS = {"weighing", "vaccination", "handling", "expense", "unknown"}
+INTENTS = {"weighing", "vaccination", "handling", "pasture", "expense", "unknown"}
 CONFIDENCE = {"high", "low"}
 
 FIELD_NAMES = {
@@ -15,6 +15,9 @@ FIELD_NAMES = {
     "next_dose_on",
     "kind",
     "done_on",
+    "pasture_name",
+    "work_kind",
+    "worked_on",
     "category",
     "amount",
     "spent_on",
@@ -22,7 +25,15 @@ FIELD_NAMES = {
     "paid",
 }
 
-DATE_FIELDS = {"weighed_on", "applied_on", "next_dose_on", "done_on", "spent_on", "due_on"}
+DATE_FIELDS = {
+    "weighed_on",
+    "applied_on",
+    "next_dose_on",
+    "done_on",
+    "worked_on",
+    "spent_on",
+    "due_on",
+}
 DECIMAL_FIELDS = {"avg_weight_kg", "amount"}
 INT_FIELDS = {"lot_code", "heads_weighed"}
 
