@@ -178,9 +178,10 @@ def prompt_for(field: str, lot_name: str = "") -> str:
     return template.format(lot_name=lot_name)
 
 
-def confirmation(draft: dict, lot_name: str) -> str:
+def confirmation(draft: dict, lot_name: str = "") -> str:
     intent = draft.get("intent")
     fields = draft.get("fields") or {}
+    lot_name = fields.get("lot_name") or lot_name
     if intent == "weighing":
         body = (
             f"pesagem do {lot_name}, {format_date(fields['weighed_on'])}, "
