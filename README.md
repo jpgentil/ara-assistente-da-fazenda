@@ -163,6 +163,16 @@ Se faltar um dado, o assistente pergunta. `vence dia 10` vira a data completa na
 
 A despesa de sal acima não cita lote, então a confirmação fala em despesa geral da fazenda. Se a mensagem citar um lote, a despesa fica nesse lote.
 
+## Como acrescentar um tipo de registro
+
+Cada tipo é declarado uma vez em `assistant/records.py`: campos, perguntas, o que é obrigatório, texto da confirmação e da resposta final. A conversa, a validação do que a IA devolve e a lista de campos do prompt vêm dessa declaração. `assistant/service.py` não muda.
+
+1. Modelo em `herd/models.py`, com a migração, e a tela em `herd/admin.py`.
+2. Permissão em `herd/permissions.py`.
+3. Declaração em `assistant/records.py`.
+4. Exemplo em `SAMPLES`, em `tests/unit/test_records.py`. Sem ele o teste falha. Com ele, o tipo passa pelas mesmas conversas dos outros.
+5. Frases que o extrator falso reconhece, em `extraction/fake.py`, e, se for preciso, uma regra nova no prompt em `extraction/openai_provider.py`.
+
 ## Papéis na fazenda
 
 Cada pessoa entra numa fazenda como dono, gerente ou funcionário. O papel vale só naquela fazenda: o mesmo telefone pode ser funcionário numa e dono em outra.

@@ -1,8 +1,9 @@
-from datetime import date
-
 from django.test import SimpleTestCase
 
+from assistant.records import RECORDS
 from assistant.replies import (
+    ask_lot_confirm,
+    ask_lot_or_general,
     confirmation,
     expense_list,
     format_kg,
@@ -11,7 +12,6 @@ from assistant.replies import (
     is_yes,
     parse_decimal_answer,
     parse_int_answer,
-    prompt_for,
 )
 
 
@@ -50,17 +50,8 @@ class ReplyHelperTests(SimpleTestCase):
         self.assertIsNone(parse_decimal_answer("mais ou menos 412"))
 
     def test_confirmation_repeats_understood_fields(self):
-        text = confirmation(
-            {
-                "intent": "weighing",
-                "fields": {
-                    "weighed_on": date(2026, 12, 30).isoformat(),
-                    "avg_weight_kg": "412",
-                    "heads_weighed": 50,
-                },
-            },
-            "Lote 1",
-        )
+        fields = {"weighed_on": "2026-12-30", "avg_weight_kg": "412", "heads_weighed": 50}
+        text = confirmation(RECORDS["weighing"].describe(fields, "Lote 1"))
         self.assertIn("Lote 1", text)
         self.assertIn("30/12/2026", text)
         self.assertIn("412 kg", text)
@@ -68,12 +59,11 @@ class ReplyHelperTests(SimpleTestCase):
         self.assertIn("sim ou não", text)
 
     def test_lot_prompt_uses_the_farm_lot_name(self):
-        self.assertEqual(prompt_for("lot_confirm", "Lote 1"), "Foi no Lote 1?")
+        self.assertEqual(ask_lot_confirm("Lote 1"), "Foi no Lote 1?")
         self.assertEqual(
-            prompt_for("lot_or_general"),
+            ask_lot_or_general(),
             "De qual lote é, ou é despesa geral da fazenda?",
         )
-        self.assertEqual(prompt_for("heads_weighed"), "Quantas cabeças você pesou?")
 
     def test_expense_confirmation_names_lot_or_general_farm(self):
         fields = {
@@ -83,8 +73,8 @@ class ReplyHelperTests(SimpleTestCase):
             "due_on": "2027-01-10",
             "paid": False,
         }
-        with_lot = confirmation({"intent": "expense", "fields": fields}, "Lote 1")
-        general = confirmation({"intent": "expense", "fields": fields}, "")
+        with_lot = confirmation(RECORDS["expense"].describe(fields, "Lote 1"))
+        general = confirmation(RECORDS["expense"].describe(fields, ""))
         self.assertIn("despesa do Lote 1", with_lot)
         self.assertIn("despesa geral da fazenda", general)
         self.assertNotIn("Lote 1", general)
@@ -101,7 +91,7 @@ class ReplyHelperTests(SimpleTestCase):
 
     def test_expense_list_stays_within_whatsapp_limit(self):
         rows = [(f"item-{index}", "100") for index in range(400)]
-        text = expense_list(rows, "40000")
+        text = expense_list(rows, len(rows), "40000")
         self.assertLessEqual(len(text), 4096)
         self.assertIn("Total:", text)
         self.assertIn("item-0", text)
@@ -110,7 +100,7 @@ class ReplyHelperTests(SimpleTestCase):
 
     def test_expense_list_uses_singular_when_one_expense_is_left_out(self):
         long_name = "x" * 2100
-        text = expense_list([(long_name, "100"), (long_name, "100")], "200")
+        text = expense_list([(long_name, "100"), (long_name, "100")], 2, "200")
         self.assertLessEqual(len(text), 4096)
         self.assertIn("Ficou de fora 1 despesa.", text)
         self.assertNotIn("Ficaram de fora 1 despesas.", text)

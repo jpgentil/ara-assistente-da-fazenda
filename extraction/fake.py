@@ -2,6 +2,7 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
+from assistant.records import UNKNOWN_INTENT
 from extraction.base import Extractor
 from extraction.dates import next_day_of_month, parse_expected_date, parse_past_date
 from extraction.schema import Extraction, validate_extraction
@@ -57,119 +58,127 @@ def _br_number(raw: str) -> str | None:
     return format(value, "f")
 
 
+EVENT_FIELDS = {
+    "weighing": "weighed_on",
+    "vaccination": "applied_on",
+    "expense": "spent_on",
+    UNKNOWN_INTENT: "weighed_on",
+}
+
+
+def _stated_intent(lowered: str) -> str:
+    if re.search(r"\b(comprei|gastei|despesa|paguei)\b|reais|r\$", lowered):
+        return "expense"
+    if re.search(r"\b(vacinei|vacina|vacinação|vacinacao|reforço|reforco)\b", lowered):
+        return "vaccination"
+    if re.search(r"\b(pesei|pesagem|pesou|peso)\b|média|media", lowered):
+        return "weighing"
+    return UNKNOWN_INTENT
+
+
+def _implied_intent(fields: dict) -> str:
+    for name, intent in (
+        ("avg_weight_kg", "weighing"),
+        ("amount", "expense"),
+        ("product", "vaccination"),
+    ):
+        if fields.get(name):
+            return intent
+    return UNKNOWN_INTENT
+
+
+def _expected_date(lowered: str, today: date) -> date | None:
+    clause = EXPECTED_CLAUSE_RE.search(lowered)
+    if clause is None:
+        return None
+    due_day = re.search(r"\bvence(?:\s+no)?\s+(\d{1,2})\b(?!/)", clause.group(0))
+    parsed = parse_expected_date(clause.group(0), today)
+    if parsed is None and due_day:
+        return next_day_of_month(int(due_day.group(1)), today)
+    return parsed
+
+
+def _first_number(lowered: str, *patterns: str) -> str | None:
+    for pattern in patterns:
+        match = re.search(pattern, lowered)
+        if match:
+            return _br_number(match.group(1))
+    return None
+
+
+def _heads(lowered: str, intent: str) -> int | None:
+    match = re.search(rf"({NUMBER})\s*cabeças", lowered)
+    if match:
+        heads = match.group(1)
+        whole = re.fullmatch(r"\d+|\d{1,3}(?:\.\d{3})+", heads)
+        return int(heads.replace(".", "")) if whole else None
+    if intent == UNKNOWN_INTENT and re.fullmatch(r"\d+", lowered.strip()):
+        return int(lowered.strip())
+    return None
+
+
+def _product(lowered: str, intent: str) -> str | None:
+    match = re.search(r"contra\s+([a-záàâãéêíóôõúç]+)", lowered)
+    if match:
+        return match.group(1)
+    if intent != "vaccination":
+        return None
+    named = re.search(r"vacina(?:\s+de)?\s+([a-záàâãéêíóôõúç]+)", lowered)
+    if named and named.group(1) not in {"o", "a", "do", "da", "lote"}:
+        return named.group(1)
+    return None
+
+
+def _category(lowered: str) -> str | None:
+    word = next((item for item in CATEGORY_WORDS if re.search(rf"\b{item}\b", lowered)), None)
+    return {"racao": "ração", "combustivel": "combustível"}.get(word or "", word)
+
+
+def _paid(lowered: str) -> bool | None:
+    if re.search(r"\b(já paguei|ja paguei|foi paga)\b", lowered):
+        return True
+    if re.search(r"\b(não paguei|nao paguei|a pagar)\b", lowered):
+        return False
+    return None
+
+
 class FakeExtractor(Extractor):
     def extract(self, text: str, today: date, lots: list[dict]) -> Extraction:
         lowered = text.lower()
-        fields: dict = {}
-        uncertain: list[str] = []
-
-        intent = "unknown"
-        if (
-            re.search(r"\b(pesei|pesagem|pesou|peso)\b", lowered)
-            or "média" in lowered
-            or "media" in lowered
-        ):
-            intent = "weighing"
-        if re.search(r"\b(vacinei|vacina|vacinação|vacinacao|reforço|reforco)\b", lowered):
-            intent = "vaccination"
-        if (
-            re.search(r"\b(comprei|gastei|despesa|paguei)\b", lowered)
-            or "reais" in lowered
-            or "r$" in lowered
-        ):
-            intent = "expense"
-
-        lot_code = _affirmed_lot_code(lowered)
-        if lot_code:
-            fields["lot_code"] = lot_code
-
+        intent = _stated_intent(lowered)
         event_date = parse_past_date(EXPECTED_CLAUSE_RE.sub(" ", lowered), today)
-        clause_match = EXPECTED_CLAUSE_RE.search(lowered)
-        clause = clause_match.group(0) if clause_match else ""
-        expected_date = parse_expected_date(clause, today)
-        due_match = re.search(r"\bvence(?:\s+no)?\s+(\d{1,2})\b(?!/)", clause)
-        if expected_date is None and due_match:
-            expected_date = next_day_of_month(int(due_match.group(1)), today)
-
-        if intent == "weighing" and event_date:
-            fields["weighed_on"] = event_date.isoformat()
-        elif intent == "vaccination" and event_date:
-            fields["applied_on"] = event_date.isoformat()
-        elif intent == "expense" and event_date:
-            fields["spent_on"] = event_date.isoformat()
-        elif event_date and intent == "unknown":
-            fields["weighed_on"] = event_date.isoformat()
-
-        weight_match = re.search(
-            rf"(?:média|media|peso)\s*(?:de\s*)?({NUMBER})\s*(?:kg|quilos?)?",
-            lowered,
-        )
-        if not weight_match:
-            weight_match = re.search(rf"({NUMBER})\s*(?:kg|quilos)\b", lowered)
-        if weight_match and intent in {"weighing", "unknown"}:
-            parsed = _br_number(weight_match.group(1))
-            if parsed:
-                fields["avg_weight_kg"] = parsed
-
-        heads_match = re.search(rf"({NUMBER})\s*cabeças", lowered)
-        if heads_match:
-            heads = heads_match.group(1)
-            if re.fullmatch(r"\d+|\d{1,3}(?:\.\d{3})+", heads):
-                fields["heads_weighed"] = int(heads.replace(".", ""))
-        elif intent == "unknown" and re.fullmatch(r"\d+", lowered.strip()):
-            fields["heads_weighed"] = int(lowered.strip())
-
-        product_match = re.search(r"contra\s+([a-záàâãéêíóôõúç]+)", lowered)
-        if product_match:
-            fields["product"] = product_match.group(1)
-        elif intent == "vaccination":
-            named = re.search(r"vacina(?:\s+de)?\s+([a-záàâãéêíóôõúç]+)", lowered)
-            if named and named.group(1) not in {"o", "a", "do", "da", "lote"}:
-                fields["product"] = named.group(1)
-
+        expected_date = _expected_date(lowered, today)
         boost = re.search(r"daqui a\s+(\d+)\s+dias", lowered)
-        if boost and fields.get("applied_on"):
-            applied = date.fromisoformat(fields["applied_on"])
-            fields["next_dose_on"] = (applied + timedelta(days=int(boost.group(1)))).isoformat()
-        elif boost and not fields.get("applied_on"):
-            uncertain.append("next_dose_on")
-        elif intent == "vaccination" and expected_date:
-            fields["next_dose_on"] = expected_date.isoformat()
+        applied_on = event_date if intent == "vaccination" else None
 
-        money_match = re.search(rf"({NUMBER})\s*reais", lowered)
-        if not money_match:
-            money_match = re.search(rf"r\$\s*({NUMBER})", lowered)
-        if money_match:
-            parsed = _br_number(money_match.group(1))
-            if parsed:
-                fields["amount"] = parsed
+        found: dict = {
+            "lot_code": _affirmed_lot_code(lowered),
+            EVENT_FIELDS[intent]: event_date,
+            "heads_weighed": _heads(lowered, intent),
+            "product": _product(lowered, intent),
+            "amount": _first_number(lowered, rf"({NUMBER})\s*reais", rf"r\$\s*({NUMBER})"),
+            "category": _category(lowered),
+            "paid": _paid(lowered),
+        }
+        if intent in {"weighing", UNKNOWN_INTENT}:
+            found["avg_weight_kg"] = _first_number(
+                lowered,
+                rf"(?:média|media|peso)\s*(?:de\s*)?({NUMBER})\s*(?:kg|quilos?)?",
+                rf"({NUMBER})\s*(?:kg|quilos)\b",
+            )
+        if intent != "vaccination":
+            found["due_on"] = expected_date
+        elif not boost:
+            found["next_dose_on"] = expected_date
+        if boost and applied_on:
+            found["next_dose_on"] = applied_on + timedelta(days=int(boost.group(1)))
 
-        for word in CATEGORY_WORDS:
-            if re.search(rf"\b{word}\b", lowered):
-                fields["category"] = "ração" if word == "racao" else word
-                if word == "combustivel":
-                    fields["category"] = "combustível"
-                break
-
-        if expected_date and intent != "vaccination":
-            fields["due_on"] = expected_date.isoformat()
-
-        if re.search(r"\b(já paguei|ja paguei|foi paga)\b", lowered):
-            fields["paid"] = True
-        elif re.search(r"\b(não paguei|nao paguei|a pagar)\b", lowered):
-            fields["paid"] = False
-
-        if intent == "unknown" and fields.get("avg_weight_kg"):
-            intent = "weighing"
-        if intent == "unknown" and fields.get("amount"):
-            intent = "expense"
-        if intent == "unknown" and fields.get("product"):
-            intent = "vaccination"
-
-        confidence = "high" if intent != "unknown" and not uncertain else "low"
+        uncertain = ["next_dose_on"] if boost and not applied_on else []
+        fields = {name: value for name, value in found.items() if value is not None}
+        intent = _implied_intent(fields) if intent == UNKNOWN_INTENT else intent
         payload = {
             "intent": intent,
-            "confidence": confidence,
+            "confidence": "high" if intent != UNKNOWN_INTENT and not uncertain else "low",
             "fields": fields,
             "missing": [],
             "uncertain": uncertain,

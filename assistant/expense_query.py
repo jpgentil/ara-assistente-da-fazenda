@@ -299,7 +299,7 @@ def parse_expense_query(text: str, today: date) -> ExpenseQuery:
     lots = LOT_RE.findall(rest)
     rest = LOT_RE.sub(" ; ", rest)
 
-    periods = []
+    periods: list[Period] = []
     for pattern, build in PERIOD_RULES:
         periods.extend(build(match, today) for match in pattern.finditer(rest))
         rest = pattern.sub(" ; ", rest)

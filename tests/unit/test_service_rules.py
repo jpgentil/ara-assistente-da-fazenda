@@ -2,14 +2,18 @@ from datetime import date
 
 from django.test import SimpleTestCase
 
-from assistant.service import _missing_fields, _parse_field, _parse_lot_answer
+from assistant.records import RECORDS, Draft, read_lot
 
 TODAY = date(2026, 12, 30)
 
 
+def missing_fields(intent, fields, uncertain):
+    return [item.name for item in Draft(intent, fields, uncertain).missing]
+
+
 class ServiceRuleTests(SimpleTestCase):
     def test_weighing_requires_heads_and_does_not_fill_them(self):
-        missing = _missing_fields(
+        missing = missing_fields(
             "weighing",
             {"lot_code": 1, "weighed_on": "2026-12-30", "avg_weight_kg": "412"},
             [],
@@ -17,7 +21,7 @@ class ServiceRuleTests(SimpleTestCase):
         self.assertEqual(missing, ["heads_weighed"])
 
     def test_paid_expense_does_not_require_due_date(self):
-        missing = _missing_fields(
+        missing = missing_fields(
             "expense",
             {
                 "lot_code": 1,
@@ -31,7 +35,7 @@ class ServiceRuleTests(SimpleTestCase):
         self.assertEqual(missing, [])
 
     def test_unpaid_expense_requires_due_date(self):
-        missing = _missing_fields(
+        missing = missing_fields(
             "expense",
             {
                 "lot_code": 1,
@@ -45,7 +49,7 @@ class ServiceRuleTests(SimpleTestCase):
         self.assertEqual(missing, ["due_on"])
 
     def test_expense_without_lot_does_not_require_lot(self):
-        missing = _missing_fields(
+        missing = missing_fields(
             "expense",
             {
                 "category": "diesel",
@@ -58,7 +62,7 @@ class ServiceRuleTests(SimpleTestCase):
         self.assertEqual(missing, [])
 
     def test_uncertain_field_counts_as_missing(self):
-        missing = _missing_fields(
+        missing = missing_fields(
             "vaccination",
             {
                 "lot_code": 1,
@@ -71,9 +75,15 @@ class ServiceRuleTests(SimpleTestCase):
         self.assertEqual(missing, ["next_dose_on"])
 
     def test_field_answers_are_parsed_without_guessing(self):
-        self.assertEqual(_parse_lot_answer("lote 1"), 1)
-        self.assertEqual(_parse_field("spent_on", "hoje", TODAY), "2026-12-30")
-        self.assertEqual(_parse_field("due_on", "dia 10", TODAY), "2027-01-10")
-        self.assertEqual(_parse_field("paid", "não", TODAY), False)
-        self.assertIsNone(_parse_field("heads_weighed", "não sei", TODAY))
-        self.assertIsNone(_parse_field("avg_weight_kg", "depois eu vejo", TODAY))
+        self.assertEqual(read_lot("lote 1"), 1)
+        self.assertEqual(
+            RECORDS["expense"].field("spent_on").read_answer("hoje", TODAY), "2026-12-30"
+        )
+        self.assertEqual(
+            RECORDS["expense"].field("due_on").read_answer("dia 10", TODAY), "2027-01-10"
+        )
+        self.assertEqual(RECORDS["expense"].field("paid").read_answer("não", TODAY), False)
+        self.assertIsNone(RECORDS["weighing"].field("heads_weighed").read_answer("não sei", TODAY))
+        self.assertIsNone(
+            RECORDS["weighing"].field("avg_weight_kg").read_answer("depois eu vejo", TODAY)
+        )

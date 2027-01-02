@@ -9,6 +9,8 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | Save only after `sim` | `herd.tests` and `tests.dynamic.test_live_webhook` |
 | On `não`, ask for a correction | `herd.tests.Phase1AssistantTests.test_no_asks_for_correction_and_does_not_save` |
 | Never invent value, date, or lot | `tests.unit.test_service_rules` and `herd.tests.Phase1AssistantTests.test_missing_lot_is_asked_and_nothing_is_invented` |
+| Each record type is declared once in `assistant/records.py`; `assistant/service.py` names no record type | `tests.unit.test_records` |
+| Every record type passes the same conversations: each missing field, correction, `sim`, repeated message, lot of another farm | `tests.unit.test_records` |
 | A spending answer covers exactly what was asked; an unknown filter never shows a total | `tests.golden` with `tests/golden/expense_questions.json` |
 | Do not change expected answers in `tests/golden/` to make a change pass; only add cases | Review by `@jpgentil` through `.github/CODEOWNERS` |
 | A date said without a year is the latest past one for what happened and the next one for due dates; an event is never saved in the future | `tests.golden` with `tests/golden/records.json` |
@@ -22,6 +24,7 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | One open pull request at a time may change the conversation flow; do not stack pull requests | Review |
 | Secrets only in environment variables | Gitleaks in `./scripts/check.sh` |
 | Lint and format | `ruff check` and `ruff format --check` |
+| Types in `assistant/` and `extraction/` | `mypy` |
 | Static security analysis | Bandit |
 | Dependency vulnerabilities | `pip-audit -r requirements.txt` |
 | Django production settings | `manage.py check --deploy --fail-level WARNING` with `DJANGO_DEBUG=0` |

@@ -7,7 +7,16 @@ from herd.models import Expense, Farm, FarmUser, Lot, Vaccination, Weighing
 class ExpenseAdminForm(forms.ModelForm):
     class Meta:
         model = Expense
-        fields = "__all__"
+        fields = [
+            "farm",
+            "lot",
+            "category",
+            "amount",
+            "spent_on",
+            "due_on",
+            "paid",
+            "source_message",
+        ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

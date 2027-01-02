@@ -1,34 +1,27 @@
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
 from assistant import clock
-from assistant.expense_query import (
-    UnsupportedQuestion,
-    category_matches,
-    has_period_reference,
-    parse_expense_query,
-    question_kind,
-)
+from assistant.expense_answers import answer_expense_question
 from assistant.external import ExternalCallNeeded, ExternalCalls, Extract, Transcribe
+from assistant.records import LOT_FIELD, UNKNOWN_INTENT, Draft, Field, read_lot
 from assistant.replies import (
     ask_again,
     ask_correction,
     ask_farm,
+    ask_lot_confirm,
+    ask_lot_or_general,
     ask_to_repeat,
     ask_yes_or_no,
     audio_failed,
     cancelled_without_saving,
     confirmation,
     empty_message,
-    expense_list,
-    expense_period_unknown,
-    expense_question_unsupported,
-    expense_total,
     extraction_failed,
     farm_choice_failed,
     farm_selected,
@@ -36,28 +29,30 @@ from assistant.replies import (
     is_yes,
     lot_missing_on_farm,
     not_understood,
-    parse_decimal_answer,
-    parse_int_answer,
     permission_denied,
-    prompt_for,
-    saved,
     unknown_phone,
 )
-from extraction.dates import parse_expected_date, parse_past_date, parse_past_day
-from extraction.schema import EXPECTED_DATE_FIELDS, ExtractionError
-from herd.models import Expense, FarmPhoneSession, FarmUser, Lot, Vaccination, Weighing
-from herd.permissions import can_record, can_view
+from extraction.schema import Extraction, ExtractionError
+from herd.models import FarmPhoneSession, FarmUser, Lot
+from herd.permissions import can_record
 from herd.phones import normalize_phone
 from messaging.models import Conversation, InboundMessage
 from messaging.types import AudioInput, InternalMessage
 from transcription.base import TranscriptionError
 
 MAX_ROUNDS = 5
-REQUIRED = {
-    "weighing": ["lot_code", "weighed_on", "avg_weight_kg", "heads_weighed"],
-    "vaccination": ["lot_code", "product", "applied_on", "next_dose_on"],
-    "expense": ["category", "amount", "spent_on", "paid", "due_on"],
-}
+LOT_CONFIRM = "lot_confirm"
+LOT_OR_GENERAL = "lot_or_general"
+
+
+@dataclass(frozen=True)
+class Turn:
+    conversation: Conversation
+    user: FarmUser
+    inbound: InboundMessage
+    text: str
+    today: date
+    calls: ExternalCalls
 
 
 def handle_inbound(message: InternalMessage, today: date | None = None) -> str:
@@ -209,16 +204,6 @@ def _resolve_user(inbound: InboundMessage, text: str) -> tuple[FarmUser | None, 
     return current, None
 
 
-def _deny_unless_allowed(user: FarmUser, intent: str, conversation, inbound) -> str | None:
-    role = "" if user is None else user.role
-    if can_record(role, intent or ""):
-        return None
-    if conversation is not None:
-        _reset(conversation)
-    inbound.status = InboundMessage.Status.REJECTED
-    return permission_denied()
-
-
 def _process(
     inbound: InboundMessage, audio: AudioInput | None, today: date, calls: ExternalCalls
 ) -> str:
@@ -256,329 +241,220 @@ def _process(
     if not inbound.original_text:
         inbound.original_text = text
 
-    query_reply = _handle_financial_query(user, inbound, text, today)
+    query_reply = answer_expense_question(user, inbound, text, today)
     if query_reply:
         return query_reply
 
     conversation, _ = Conversation.objects.select_for_update().get_or_create(farm_user=user)
-    return _advance(conversation, user, inbound, text, today, calls)
+    return _advance(Turn(conversation, user, inbound, text, today, calls))
 
 
-def _handle_financial_query(
-    user: FarmUser, inbound: InboundMessage, text: str, today: date
-) -> str | None:
-    kind = question_kind(text)
-    if kind is None:
-        return None
-    if not can_view(user.role, "expense"):
-        inbound.status = InboundMessage.Status.REJECTED
-        return permission_denied()
-    try:
-        query = parse_expense_query(text, today)
-    except UnsupportedQuestion:
-        inbound.status = InboundMessage.Status.NEEDS_INFO
-        if has_period_reference(text):
-            return expense_period_unknown()
-        return expense_question_unsupported()
-
-    expenses = Expense.objects.filter(farm=user.farm)
-    scope = []
-    if query.lot_code is not None:
-        lot = _lot_by_code(user, query.lot_code)
-        if lot is None:
-            inbound.status = InboundMessage.Status.NEEDS_INFO
-            return lot_missing_on_farm()
-        expenses = expenses.filter(lot=lot)
-        scope.append(lot.name)
-    if query.period:
-        expenses = expenses.filter(spent_on__range=(query.period.start, query.period.end))
-        scope.append(query.period.label)
-    if query.category_words:
-        if has_period_reference("", query.category_words):
-            inbound.status = InboundMessage.Status.NEEDS_INFO
-            return expense_period_unknown()
-        known = Expense.objects.filter(farm=user.farm).values_list("category", flat=True)
-        matching = sorted({name for name in known if category_matches(name, query.category_words)})
-        if not matching:
-            inbound.status = InboundMessage.Status.NEEDS_INFO
-            return expense_question_unsupported()
-        expenses = expenses.filter(category__in=matching)
-        scope.insert(
-            0, " ".join(query.category_words) if len(matching) > 3 else " e ".join(matching)
-        )
-
-    rows = list(expenses.order_by("-spent_on", "-id"))
-    total = sum((item.amount for item in rows), Decimal("0"))
-    inbound.status = InboundMessage.Status.RECEIVED
-    if kind == "list":
-        return expense_list([(item.category, item.amount) for item in rows], total, scope)
-    return expense_total(total, scope)
-
-
-def _lots(user: FarmUser) -> list[Lot]:
-    return list(Lot.objects.filter(farm=user.farm).order_by("code"))
-
-
-def _lot_by_code(user: FarmUser, code) -> Lot | None:
-    if code in (None, ""):
-        return None
-    return Lot.objects.filter(farm=user.farm, code=int(code)).first()
-
-
-def _advance(
-    conversation: Conversation,
-    user: FarmUser,
-    inbound: InboundMessage,
-    text: str,
-    today: date,
-    calls: ExternalCalls,
-) -> str:
-    if conversation.state == Conversation.State.CONFIRMING:
-        return _handle_confirmation(conversation, user, inbound, text)
-    if conversation.state == Conversation.State.CORRECTING:
-        return _handle_correction(conversation, user, inbound, text, today, calls)
-    if conversation.state == Conversation.State.COLLECTING:
-        return _handle_collecting(conversation, user, inbound, text, today)
-    return _handle_new(conversation, user, inbound, text, today, calls)
-
-
-def _extract(user: FarmUser, text: str, today: date, calls: ExternalCalls):
-    lots = tuple((lot.code, lot.name) for lot in _lots(user))
-    return calls.result(Extract(text, today, lots))
-
-
-def _handle_new(conversation, user, inbound, text, today, calls) -> str:
-    try:
-        extraction = _extract(user, text, today, calls)
-    except ExtractionError:
-        inbound.status = InboundMessage.Status.FAILED
-        return extraction_failed()
-
-    if extraction.intent == "unknown" and not extraction.fields:
-        inbound.status = InboundMessage.Status.NEEDS_INFO
-        return not_understood()
-
-    if extraction.intent == "unknown":
-        inbound.status = InboundMessage.Status.NEEDS_INFO
-        return not_understood()
-
-    denied = _deny_unless_allowed(user, extraction.intent, conversation, inbound)
-    if denied:
-        return denied
-
-    draft = {
-        "intent": extraction.intent,
-        "fields": dict(extraction.fields),
-        "uncertain": list(extraction.uncertain),
+def _advance(turn: Turn) -> str:
+    handlers = {
+        Conversation.State.CONFIRMING: _handle_confirmation,
+        Conversation.State.CORRECTING: _handle_correction,
+        Conversation.State.COLLECTING: _handle_collecting,
     }
-    return _continue_draft(conversation, user, inbound, draft)
+    return handlers.get(Conversation.State(turn.conversation.state), _handle_new)(turn)
 
 
-def _handle_correction(conversation, user, inbound, text, today, calls) -> str:
+def _deny_unless_allowed(turn: Turn, draft: Draft) -> str | None:
+    if can_record(turn.user.role, draft.intent):
+        return None
+    _reset(turn.conversation)
+    turn.inbound.status = InboundMessage.Status.REJECTED
+    return permission_denied()
+
+
+def _lots(turn: Turn) -> list[Lot]:
+    return list(turn.user.farm.lots.order_by("code"))
+
+
+def _lot_of(turn: Turn, draft: Draft) -> Lot | None:
+    code = draft.fields.get(LOT_FIELD)
+    return turn.user.farm.lots.filter(code=code).first() if code else None
+
+
+def _extract(turn: Turn) -> Extraction:
+    lots = tuple((lot.code, lot.name) for lot in _lots(turn))
+    return turn.calls.result(Extract(turn.text, turn.today, lots))
+
+
+def _handle_new(turn: Turn) -> str:
     try:
-        extraction = _extract(user, text, today, calls)
+        extraction = _extract(turn)
     except ExtractionError:
-        inbound.status = InboundMessage.Status.FAILED
+        turn.inbound.status = InboundMessage.Status.FAILED
         return extraction_failed()
 
-    draft = conversation.draft or {"intent": "unknown", "fields": {}, "uncertain": []}
-    if extraction.intent not in {"unknown", draft.get("intent")}:
-        draft = {
-            "intent": extraction.intent,
-            "fields": dict(extraction.fields),
-            "uncertain": list(extraction.uncertain),
-        }
-    else:
-        fields = dict(draft.get("fields") or {})
-        fields.update(extraction.fields)
-        draft["fields"] = fields
-        draft["uncertain"] = [
-            item for item in (draft.get("uncertain") or []) if item not in extraction.fields
-        ]
-        if extraction.intent != "unknown":
-            draft["intent"] = extraction.intent
-
-    if draft.get("intent") == "expense" and _denies_lot_without_affirming(text):
-        fields = dict(draft.get("fields") or {})
-        fields.pop("lot_code", None)
-        draft["fields"] = fields
-        conversation.draft = draft
-        conversation.state = Conversation.State.COLLECTING
-        conversation.pending_field = "lot_or_general"
-        conversation.source_message = conversation.source_message or inbound
-        conversation.save()
-        inbound.status = InboundMessage.Status.NEEDS_INFO
-        return prompt_for("lot_or_general")
-
-    if (
-        draft.get("intent") == "expense"
-        and _clears_expense_lot(text)
-        and not _cites_lot(text, extraction)
-    ):
-        fields = dict(draft.get("fields") or {})
-        fields.pop("lot_code", None)
-        draft["fields"] = fields
-
-    if draft.get("intent") in (None, "unknown"):
-        inbound.status = InboundMessage.Status.NEEDS_INFO
-        conversation.state = Conversation.State.CORRECTING
-        conversation.save()
+    if extraction.intent == UNKNOWN_INTENT:
+        turn.inbound.status = InboundMessage.Status.NEEDS_INFO
         return not_understood()
 
-    denied = _deny_unless_allowed(user, draft.get("intent"), conversation, inbound)
+    draft = Draft(extraction.intent, dict(extraction.fields), list(extraction.uncertain))
+    return _deny_unless_allowed(turn, draft) or _continue_draft(turn, draft)
+
+
+def _handle_correction(turn: Turn) -> str:
+    conversation = turn.conversation
+    try:
+        extraction = _extract(turn)
+    except ExtractionError:
+        turn.inbound.status = InboundMessage.Status.FAILED
+        return extraction_failed()
+
+    draft = _corrected(Draft.load(conversation.draft), extraction)
+    if draft.intent == UNKNOWN_INTENT:
+        turn.inbound.status = InboundMessage.Status.NEEDS_INFO
+        return not_understood()
+
+    if not draft.record.requires_lot:
+        if _denies_lot_without_affirming(turn.text):
+            draft.fields.pop(LOT_FIELD, None)
+            return _ask(turn, draft, LOT_OR_GENERAL, ask_lot_or_general())
+        if _clears_lot(turn.text) and not _cites_lot(turn.text, extraction):
+            draft.fields.pop(LOT_FIELD, None)
+
+    denied = _deny_unless_allowed(turn, draft)
     if denied:
         return denied
+    conversation.source_message = turn.inbound
+    return _continue_draft(turn, draft)
 
-    conversation.source_message = inbound
-    return _continue_draft(conversation, user, inbound, draft)
+
+def _corrected(draft: Draft, extraction: Extraction) -> Draft:
+    if extraction.intent not in {UNKNOWN_INTENT, draft.intent}:
+        return Draft(extraction.intent, dict(extraction.fields), list(extraction.uncertain))
+    return Draft(
+        draft.intent,
+        {**draft.fields, **extraction.fields},
+        [name for name in draft.uncertain if name not in extraction.fields],
+    )
 
 
-def _handle_collecting(conversation, user, inbound, text, today) -> str:
-    draft = conversation.draft or {}
-    denied = _deny_unless_allowed(user, draft.get("intent"), conversation, inbound)
+def _handle_collecting(turn: Turn) -> str:
+    draft = Draft.load(turn.conversation.draft)
+    denied = _deny_unless_allowed(turn, draft)
     if denied:
         return denied
-    field = conversation.pending_field
-    fields = dict(draft.get("fields") or {})
-
-    if field == "amount" and is_no(text):
-        _reset(conversation)
-        inbound.status = InboundMessage.Status.REJECTED
+    pending = turn.conversation.pending_field
+    if pending == "amount" and is_no(turn.text):
+        _reset(turn.conversation)
+        turn.inbound.status = InboundMessage.Status.REJECTED
         return cancelled_without_saving()
 
-    if field == "lot_or_general":
-        if _clears_expense_lot(text) or "geral" in text.lower():
-            fields.pop("lot_code", None)
-        else:
-            code = _parse_lot_answer(text)
-            if code is None:
-                inbound.status = InboundMessage.Status.NEEDS_INFO
-                return prompt_for("lot_or_general")
-            fields["lot_code"] = code
-    elif field == "lot_confirm":
-        lots = _lots(user)
-        if is_yes(text) and len(lots) == 1:
-            fields["lot_code"] = lots[0].code
-        elif is_no(text):
-            conversation.pending_field = "lot_code"
-            conversation.draft = {**draft, "fields": fields}
-            conversation.save()
-            inbound.status = InboundMessage.Status.NEEDS_INFO
-            return prompt_for("lot_code")
-        else:
-            code = _parse_lot_answer(text)
-            if code is None:
-                inbound.status = InboundMessage.Status.NEEDS_INFO
-                return prompt_for("lot_confirm", lots[0].name if lots else "")
-            fields["lot_code"] = code
+    if pending == LOT_OR_GENERAL:
+        unclear = _collect_lot_or_general(turn, draft)
+    elif pending == LOT_CONFIRM:
+        unclear = _collect_lot_confirm(turn, draft)
     else:
-        parsed = _parse_field(field, text, today)
-        if parsed is None:
-            inbound.status = InboundMessage.Status.NEEDS_INFO
-            lot = _lot_by_code(user, fields.get("lot_code"))
-            return ask_again(prompt_for(field, lot.name if lot else ""))
-        fields[field] = parsed
+        unclear = _collect_field(turn, draft, draft.record.field(pending))
+    if unclear:
+        turn.inbound.status = InboundMessage.Status.NEEDS_INFO
+        return unclear
 
-    draft["fields"] = fields
-    draft["uncertain"] = [item for item in (draft.get("uncertain") or []) if item != field]
-    return _continue_draft(conversation, user, inbound, draft)
+    draft.uncertain = [name for name in draft.uncertain if name != pending]
+    return _continue_draft(turn, draft)
 
 
-def _handle_confirmation(conversation, user, inbound, text) -> str:
-    intent = (conversation.draft or {}).get("intent")
-    denied = _deny_unless_allowed(user, intent, conversation, inbound)
+def _collect_field(turn: Turn, draft: Draft, field: Field) -> str | None:
+    value = field.read_answer(turn.text, turn.today)
+    if value is None:
+        return ask_again(field.prompt)
+    draft.fields[field.name] = value
+    return None
+
+
+def _collect_lot_or_general(turn: Turn, draft: Draft) -> str | None:
+    if _clears_lot(turn.text) or "geral" in turn.text.lower():
+        draft.fields.pop(LOT_FIELD, None)
+        return None
+    code = read_lot(turn.text)
+    if code is None:
+        return ask_lot_or_general()
+    draft.fields[LOT_FIELD] = code
+    return None
+
+
+def _collect_lot_confirm(turn: Turn, draft: Draft) -> str | None:
+    lots = _lots(turn)
+    if is_no(turn.text):
+        return _ask(turn, draft, LOT_FIELD, draft.record.field(LOT_FIELD).prompt)
+    confirmed = is_yes(turn.text) and len(lots) == 1
+    code = lots[0].code if confirmed else read_lot(turn.text)
+    if code is None:
+        return ask_lot_confirm(lots[0].name if lots else "")
+    draft.fields[LOT_FIELD] = code
+    return None
+
+
+def _handle_confirmation(turn: Turn) -> str:
+    conversation, inbound = turn.conversation, turn.inbound
+    draft = Draft.load(conversation.draft)
+    denied = _deny_unless_allowed(turn, draft)
     if denied:
         return denied
-    if is_yes(text):
-        return _save_draft(conversation, user, inbound)
-    if is_no(text):
+    if is_yes(turn.text):
+        return _save_draft(turn, draft)
+    if is_no(turn.text):
         conversation.state = Conversation.State.CORRECTING
         conversation.pending_field = ""
         conversation.save()
         inbound.status = InboundMessage.Status.REJECTED
-        if conversation.source_message_id:
-            InboundMessage.objects.filter(pk=conversation.source_message_id).update(
-                status=InboundMessage.Status.REJECTED
-            )
+        _mark_source(turn, InboundMessage.Status.REJECTED)
         return ask_correction()
     inbound.status = InboundMessage.Status.AWAITING_CONFIRMATION
     return ask_yes_or_no()
 
 
-def _continue_draft(conversation, user, inbound, draft) -> str:
-    fields = dict(draft.get("fields") or {})
-    intent = draft.get("intent")
-    denied = _deny_unless_allowed(user, intent, conversation, inbound)
-    if denied:
-        return denied
-
-    lot = _lot_by_code(user, fields.get("lot_code"))
-    if fields.get("lot_code") and lot is None:
-        fields.pop("lot_code", None)
-        draft["fields"] = fields
-        conversation.draft = draft
-        conversation.state = Conversation.State.COLLECTING
-        conversation.pending_field = "lot_code"
-        conversation.source_message = conversation.source_message or inbound
-        conversation.save()
-        inbound.status = InboundMessage.Status.NEEDS_INFO
-        return lot_missing_on_farm()
-
-    missing = _missing_fields(intent, fields, draft.get("uncertain") or [])
-    if "lot_code" in missing and not fields.get("lot_code"):
-        lots = _lots(user)
-        conversation.draft = draft
-        conversation.state = Conversation.State.COLLECTING
-        conversation.source_message = conversation.source_message or inbound
-        inbound.status = InboundMessage.Status.NEEDS_INFO
-        if len(lots) == 1:
-            conversation.pending_field = "lot_confirm"
-            conversation.save()
-            return prompt_for("lot_confirm", lots[0].name)
-        conversation.pending_field = "lot_code"
-        conversation.save()
-        return prompt_for("lot_code")
-
-    if missing:
-        field = missing[0]
-        conversation.draft = draft
-        conversation.state = Conversation.State.COLLECTING
-        conversation.pending_field = field
-        conversation.source_message = conversation.source_message or inbound
-        conversation.save()
-        inbound.status = InboundMessage.Status.NEEDS_INFO
-        lot = _lot_by_code(user, fields.get("lot_code"))
-        return prompt_for(field, lot.name if lot else "")
-
-    lot = _lot_by_code(user, fields.get("lot_code"))
-    rejected = _rejected_fields(_build_record(intent, user, lot, fields), fields)
-    if rejected:
-        kept = {name: value for name, value in fields.items() if name not in rejected}
-        draft["fields"] = kept
-        return ask_again(_continue_draft(conversation, user, inbound, draft))
-
-    conversation.draft = draft
-    conversation.state = Conversation.State.CONFIRMING
-    conversation.pending_field = ""
-    conversation.source_message = conversation.source_message or inbound
+def _keep_draft(turn: Turn, draft: Draft, state: Conversation.State, pending: str) -> None:
+    conversation = turn.conversation
+    conversation.draft = draft.dump()
+    conversation.state = state
+    conversation.pending_field = pending
+    conversation.source_message = conversation.source_message or turn.inbound
     conversation.save()
-    inbound.status = InboundMessage.Status.AWAITING_CONFIRMATION
-    if conversation.source_message_id and conversation.source_message_id != inbound.id:
-        InboundMessage.objects.filter(pk=conversation.source_message_id).update(
-            status=InboundMessage.Status.AWAITING_CONFIRMATION
-        )
-    return confirmation(draft, lot.name if lot else "")
 
 
-def _missing_fields(intent: str, fields: dict, uncertain: list) -> list[str]:
-    required = list(REQUIRED.get(intent) or [])
-    if intent == "expense" and fields.get("paid") is True:
-        required = [name for name in required if name != "due_on"]
-    missing = []
-    for name in required:
-        if name in uncertain or fields.get(name) in (None, ""):
-            missing.append(name)
-    return missing
+def _ask(turn: Turn, draft: Draft, pending: str, question: str) -> str:
+    _keep_draft(turn, draft, Conversation.State.COLLECTING, pending)
+    turn.inbound.status = InboundMessage.Status.NEEDS_INFO
+    return question
+
+
+def _mark_source(turn: Turn, status: InboundMessage.Status) -> None:
+    source_id = turn.conversation.source_message_id
+    if source_id and source_id != turn.inbound.pk:
+        InboundMessage.objects.filter(pk=source_id).update(status=status)
+
+
+def _continue_draft(turn: Turn, draft: Draft) -> str:
+    lot = _lot_of(turn, draft)
+    if draft.fields.get(LOT_FIELD) and lot is None:
+        draft.fields.pop(LOT_FIELD)
+        return _ask(turn, draft, LOT_FIELD, lot_missing_on_farm())
+
+    missing = draft.missing
+    if missing:
+        return _ask_missing(turn, draft, missing[0])
+
+    rejected = _rejected_fields(draft.record.build(turn.user.farm, lot, draft.fields), draft.fields)
+    if rejected:
+        draft.fields = {name: value for name, value in draft.fields.items() if name not in rejected}
+        return ask_again(_continue_draft(turn, draft))
+
+    _keep_draft(turn, draft, Conversation.State.CONFIRMING, "")
+    turn.inbound.status = InboundMessage.Status.AWAITING_CONFIRMATION
+    _mark_source(turn, InboundMessage.Status.AWAITING_CONFIRMATION)
+    return confirmation(draft.record.describe(draft.fields, lot.name if lot else ""))
+
+
+def _ask_missing(turn: Turn, draft: Draft, field: Field) -> str:
+    if field.name == LOT_FIELD and not draft.fields.get(LOT_FIELD):
+        lots = _lots(turn)
+        if len(lots) == 1:
+            return _ask(turn, draft, LOT_CONFIRM, ask_lot_confirm(lots[0].name))
+    return _ask(turn, draft, field.name, field.prompt)
 
 
 def _denies_lot_without_affirming(text: str) -> bool:
@@ -600,7 +476,7 @@ def _cites_lot(text: str, extraction) -> bool:
     return bool(re.search(r"\blote\s*\d+\b", (text or "").lower()))
 
 
-def _clears_expense_lot(text: str) -> bool:
+def _clears_lot(text: str) -> bool:
     lowered = (text or "").lower()
     markers = (
         "não é de lote",
@@ -616,70 +492,6 @@ def _clears_expense_lot(text: str) -> bool:
     return any(marker in lowered for marker in markers)
 
 
-def _parse_lot_answer(text: str):
-    lowered = text.lower()
-    match = re.search(r"\blote\s*(\d+)\b", lowered)
-    if match:
-        return int(match.group(1))
-    if re.fullmatch(r"\d+", lowered.strip()):
-        return int(lowered.strip())
-    return None
-
-
-def _parse_field(field: str, text: str, today: date):
-    if field == "lot_code":
-        return _parse_lot_answer(text)
-    if field in EXPECTED_DATE_FIELDS:
-        parsed = parse_expected_date(text, today)
-        return parsed.isoformat() if parsed else None
-    if field in {"weighed_on", "applied_on", "spent_on"}:
-        parsed = parse_past_date(text, today) or parse_past_day(text, today)
-        return parsed.isoformat() if parsed else None
-    if field in {"avg_weight_kg", "amount"}:
-        return parse_decimal_answer(text)
-    if field == "heads_weighed":
-        return parse_int_answer(text)
-    if field == "paid":
-        if is_yes(text):
-            return True
-        if is_no(text):
-            return False
-        return None
-    if field in {"product", "category"}:
-        value = text.strip()
-        return value or None
-    return None
-
-
-def _build_record(intent: str, user: FarmUser, lot: Lot | None, fields: dict):
-    if intent == "weighing":
-        return Weighing(
-            farm=user.farm,
-            lot=lot,
-            weighed_on=date.fromisoformat(fields["weighed_on"]),
-            avg_weight_kg=Decimal(str(fields["avg_weight_kg"])),
-            heads_weighed=int(fields["heads_weighed"]),
-        )
-    if intent == "vaccination":
-        return Vaccination(
-            farm=user.farm,
-            lot=lot,
-            product=fields["product"],
-            applied_on=date.fromisoformat(fields["applied_on"]),
-            next_dose_on=date.fromisoformat(fields["next_dose_on"]),
-        )
-    due = fields.get("due_on")
-    return Expense(
-        farm=user.farm,
-        lot=lot,
-        category=fields["category"],
-        amount=Decimal(str(fields["amount"])),
-        spent_on=date.fromisoformat(fields["spent_on"]),
-        due_on=date.fromisoformat(due) if due else None,
-        paid=bool(fields["paid"]),
-    )
-
-
 def _rejected_fields(record, fields: dict) -> set[str]:
     try:
         record.clean_fields()
@@ -688,34 +500,26 @@ def _rejected_fields(record, fields: dict) -> set[str]:
     return set()
 
 
-def _save_draft(conversation, user, inbound) -> str:
-    draft = conversation.draft or {}
-    intent = draft.get("intent")
-    denied = _deny_unless_allowed(user, intent, conversation, inbound)
-    if denied:
-        return denied
-    fields = draft.get("fields") or {}
-    missing = _missing_fields(intent, fields, draft.get("uncertain") or [])
-    lot = _lot_by_code(user, fields.get("lot_code"))
-    lot_required = intent != "expense" or bool(fields.get("lot_code"))
-    if missing or (lot_required and (lot is None or lot.farm_id != user.farm_id)):
-        inbound.status = InboundMessage.Status.NEEDS_INFO
-        return _continue_draft(conversation, user, inbound, draft)
+def _save_draft(turn: Turn, draft: Draft) -> str:
+    lot = _lot_of(turn, draft)
+    lot_expected = draft.record.requires_lot or bool(draft.fields.get(LOT_FIELD))
+    if draft.missing or (lot_expected and lot is None):
+        return _continue_draft(turn, draft)
 
-    source = conversation.source_message or inbound
-    record = _build_record(intent, user, lot, fields)
+    source = turn.conversation.source_message or turn.inbound
+    record = draft.record.build(turn.user.farm, lot, draft.fields)
     record.source_message = source
     try:
         with transaction.atomic():
             record.save()
     except (IntegrityError, ValidationError):
-        if not type(record).objects.filter(source_message=source).exists():
+        if not draft.record.model.objects.filter(source_message=source).exists():
             raise
 
     InboundMessage.objects.filter(pk=source.pk).update(status=InboundMessage.Status.SAVED)
-    inbound.status = InboundMessage.Status.SAVED
-    _reset(conversation)
-    return saved(intent)
+    turn.inbound.status = InboundMessage.Status.SAVED
+    _reset(turn.conversation)
+    return draft.record.saved_reply
 
 
 def _reset(conversation: Conversation) -> None:
