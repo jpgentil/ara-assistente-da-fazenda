@@ -53,3 +53,19 @@ class ExtractionSchemaTests(SimpleTestCase):
         self.assertEqual(extraction.fields, {"amount": "1900"})
         self.assertNotIn("lot_code", extraction.fields)
         self.assertNotIn("spent_on", extraction.fields)
+
+    def test_handling_payload_keeps_kind_and_date(self):
+        extraction = validate_extraction(
+            {
+                "intent": "handling",
+                "confidence": "high",
+                "fields": {
+                    "lot_code": 1,
+                    "kind": "vermifugação",
+                    "done_on": "2026-12-30",
+                },
+            }
+        )
+        self.assertEqual(extraction.intent, "handling")
+        self.assertEqual(extraction.fields["kind"], "vermifugação")
+        self.assertEqual(extraction.fields["done_on"], "2026-12-30")

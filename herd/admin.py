@@ -1,14 +1,10 @@
 from django import forms
 from django.contrib import admin
 
-from herd.models import Expense, Farm, FarmUser, Lot, Vaccination, Weighing
+from herd.models import Expense, Farm, FarmUser, Handling, Lot, Vaccination, Weighing
 
 
-class ExpenseAdminForm(forms.ModelForm):
-    class Meta:
-        model = Expense
-        fields = "__all__"
-
+class FarmLotAdminForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         farm_id = _valid_farm_id(self.data.get("farm") if self.is_bound else None)
@@ -16,6 +12,18 @@ class ExpenseAdminForm(forms.ModelForm):
             farm_id = self.instance.farm_id
         if farm_id:
             self.fields["lot"].queryset = Lot.objects.filter(farm_id=farm_id)
+
+
+class ExpenseAdminForm(FarmLotAdminForm):
+    class Meta:
+        model = Expense
+        fields = "__all__"
+
+
+class HandlingAdminForm(FarmLotAdminForm):
+    class Meta:
+        model = Handling
+        fields = "__all__"
 
 
 def _valid_farm_id(value):
@@ -60,6 +68,14 @@ class VaccinationAdmin(admin.ModelAdmin):
     list_display = ["lot", "farm", "product", "applied_on", "next_dose_on"]
     list_filter = ["farm", "lot"]
     search_fields = ["product"]
+
+
+@admin.register(Handling)
+class HandlingAdmin(admin.ModelAdmin):
+    form = HandlingAdminForm
+    list_display = ["lot", "farm", "kind", "done_on"]
+    list_filter = ["farm", "lot", "kind"]
+    search_fields = ["kind"]
 
 
 @admin.register(Expense)

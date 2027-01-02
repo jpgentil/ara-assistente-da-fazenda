@@ -16,6 +16,10 @@ class ServiceRuleTests(SimpleTestCase):
         )
         self.assertEqual(missing, ["heads_weighed"])
 
+    def test_handling_requires_kind_and_date_and_does_not_fill_them(self):
+        missing = _missing_fields("handling", {"lot_code": 1}, [])
+        self.assertEqual(missing, ["kind", "done_on"])
+
     def test_paid_expense_does_not_require_due_date(self):
         missing = _missing_fields(
             "expense",
@@ -77,3 +81,8 @@ class ServiceRuleTests(SimpleTestCase):
         self.assertEqual(_parse_field("paid", "não", TODAY), False)
         self.assertIsNone(_parse_field("heads_weighed", "não sei", TODAY))
         self.assertIsNone(_parse_field("avg_weight_kg", "depois eu vejo", TODAY))
+        self.assertEqual(_parse_field("done_on", "hoje", TODAY), "2026-12-30")
+        self.assertEqual(_parse_field("kind", "vermifugação", TODAY), "vermifugação")
+        self.assertIsNone(_parse_field("kind", "   ", TODAY))
+        self.assertIsNone(_parse_field("kind", "não", TODAY))
+        self.assertIsNone(_parse_field("kind", "sim", TODAY))

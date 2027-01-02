@@ -100,7 +100,7 @@ def ask_farm(farms) -> str:
 
 
 def farm_selected(name: str) -> str:
-    return f"Certo, {name}. Pode mandar a pesagem, a vacina ou a despesa."
+    return f"Certo, {name}. Pode mandar a pesagem, a vacina, o manejo ou a despesa."
 
 
 def farm_choice_failed(farms) -> str:
@@ -108,7 +108,7 @@ def farm_choice_failed(farms) -> str:
 
 
 def empty_message() -> str:
-    return "Mande a pesagem, a vacina ou a despesa por texto ou áudio."
+    return "Mande a pesagem, a vacina, o manejo ou a despesa por texto ou áudio."
 
 
 def audio_failed() -> str:
@@ -116,7 +116,7 @@ def audio_failed() -> str:
 
 
 def not_understood() -> str:
-    return "Não entendi. Pode contar a pesagem, a vacina ou a despesa?"
+    return "Não entendi. Pode contar a pesagem, a vacina, o manejo ou a despesa?"
 
 
 def extraction_failed() -> str:
@@ -139,6 +139,7 @@ def saved(intent: str) -> str:
     labels = {
         "weighing": "Salvei a pesagem.",
         "vaccination": "Salvei a vacina.",
+        "handling": "Salvei o manejo.",
         "expense": "Salvei a despesa.",
     }
     return labels.get(intent, "Salvei o registro.")
@@ -158,6 +159,8 @@ PROMPTS = {
     "product": "Qual foi a vacina?",
     "applied_on": "Qual foi a data da vacina?",
     "next_dose_on": "Qual a data do reforço?",
+    "kind": "Qual foi o manejo?",
+    "done_on": "Qual foi a data do manejo?",
     "category": "Qual foi a despesa?",
     "amount": "Qual foi o valor?",
     "spent_on": "Qual foi a data da compra?",
@@ -186,6 +189,8 @@ def confirmation(draft: dict, lot_name: str) -> str:
             f"aplicada em {format_date(fields['applied_on'])}, "
             f"reforço em {format_date(fields['next_dose_on'])}"
         )
+    elif intent == "handling":
+        body = f"manejo do {lot_name}, {fields['kind']}, {format_date(fields['done_on'])}"
     elif intent == "expense":
         paid = "já paga" if fields.get("paid") else "ainda não paga"
         due = ""

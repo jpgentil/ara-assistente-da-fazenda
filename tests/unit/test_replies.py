@@ -63,6 +63,8 @@ class ReplyHelperTests(SimpleTestCase):
             "De qual lote é, ou é despesa geral da fazenda?",
         )
         self.assertEqual(prompt_for("heads_weighed"), "Quantas cabeças você pesou?")
+        self.assertEqual(prompt_for("kind"), "Qual foi o manejo?")
+        self.assertEqual(prompt_for("done_on"), "Qual foi a data do manejo?")
 
     def test_expense_confirmation_names_lot_or_general_farm(self):
         fields = {
@@ -79,6 +81,19 @@ class ReplyHelperTests(SimpleTestCase):
         self.assertNotIn("Lote 1", general)
         self.assertIn("sim ou não", with_lot)
         self.assertIn("sim ou não", general)
+
+    def test_handling_confirmation_repeats_lot_kind_and_date(self):
+        text = confirmation(
+            {
+                "intent": "handling",
+                "fields": {"kind": "vermifugação", "done_on": "2026-12-30"},
+            },
+            "Lote 1",
+        )
+        self.assertIn("manejo do Lote 1", text)
+        self.assertIn("vermifugação", text)
+        self.assertIn("30/12/2026", text)
+        self.assertIn("sim ou não", text)
 
     def test_expense_list_stays_within_whatsapp_limit(self):
         rows = [(f"item-{index}", "100") for index in range(400)]

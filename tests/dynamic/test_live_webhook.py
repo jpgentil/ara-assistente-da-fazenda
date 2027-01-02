@@ -5,7 +5,7 @@ from django.test import LiveServerTestCase, override_settings
 
 from assistant.clock import today
 from extraction.dates import next_day_of_month
-from herd.models import Expense, Vaccination, Weighing
+from herd.models import Expense, Handling, Vaccination, Weighing
 from messaging.models import InboundMessage
 from tests.dynamic.http import request_json
 
@@ -64,6 +64,26 @@ class LiveWebhookTests(LiveServerTestCase):
         weighing = Weighing.objects.get()
         self.assertEqual(weighing.heads_weighed, 50)
         self.assertEqual(str(weighing.avg_weight_kg), "412.00")
+
+    def test_handling_example_asks_kind_then_saves_after_yes(self):
+        status, body = self.post_message("live-h1", "Fiz o manejo do lote 1 hoje")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["reply"], "Qual foi o manejo?")
+        self.assertEqual(Handling.objects.count(), 0)
+
+        status, body = self.post_message("live-h2", "vermifugação")
+        self.assertEqual(status, 200)
+        self.assertIn("vermifugação", body["reply"])
+        self.assertIn("sim ou não", body["reply"])
+        self.assertEqual(Handling.objects.count(), 0)
+
+        status, body = self.post_message("live-h3", "sim")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["reply"], "Salvei o manejo.")
+        handling = Handling.objects.get()
+        self.assertEqual(handling.kind, "vermifugação")
+        self.assertEqual(handling.done_on, self.today)
+        self.assertEqual(handling.lot.code, 1)
 
     def test_expense_example_asks_missing_fields(self):
         status, body = self.post_message(

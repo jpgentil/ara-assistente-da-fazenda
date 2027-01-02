@@ -125,6 +125,43 @@ class Weighing(models.Model):
         return f"{self.lot} {self.weighed_on} {self.avg_weight_kg} kg"
 
 
+class Handling(models.Model):
+    farm = models.ForeignKey(
+        Farm, on_delete=models.CASCADE, related_name="handlings", verbose_name="fazenda"
+    )
+    lot = models.ForeignKey(
+        Lot, on_delete=models.CASCADE, related_name="handlings", verbose_name="lote"
+    )
+    kind = models.CharField("manejo", max_length=120)
+    done_on = models.DateField("data")
+    source_message = models.OneToOneField(
+        "messaging.InboundMessage",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="handling",
+        verbose_name="mensagem",
+    )
+    created_at = models.DateTimeField("criado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "manejo"
+        verbose_name_plural = "manejos"
+        ordering = ["-done_on", "-id"]
+
+    def __str__(self):
+        return f"{self.kind} — {self.lot}"
+
+    def clean(self):
+        super().clean()
+        if self.lot_id and self.farm_id and self.lot.farm_id != self.farm_id:
+            raise ValidationError({"lot": "Este lote não é desta fazenda."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
 class Vaccination(models.Model):
     farm = models.ForeignKey(
         Farm, on_delete=models.CASCADE, related_name="vaccinations", verbose_name="fazenda"

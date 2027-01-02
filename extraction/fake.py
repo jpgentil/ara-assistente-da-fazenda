@@ -19,6 +19,27 @@ CATEGORY_WORDS = (
     "combustivel",
     "diesel",
 )
+HANDLING_KINDS = (
+    (re.compile(r"vermifug"), "vermifugação"),
+    (re.compile(r"castr"), "castração"),
+    (re.compile(r"desmama"), "desmama"),
+    (re.compile(r"marca(?:ção|cao)|\bmarquei\b|\bmarcou\b|\bmarcar\b"), "marcação"),
+    (
+        re.compile(r"troca(?:r)? de pasto|\btroquei\b.+\bpasto\b|\bmudei\b.+\bpasto\b"),
+        "troca de pasto",
+    ),
+)
+
+
+def _handling_kind(lowered: str) -> str | None:
+    for pattern, kind in HANDLING_KINDS:
+        if pattern.search(lowered):
+            return kind
+    return None
+
+
+def _is_handling(lowered: str, kind: str | None) -> bool:
+    return bool(kind) or bool(re.search(r"\bmanejo\b", lowered))
 
 
 def _affirmed_lot_code(lowered: str):
@@ -72,6 +93,12 @@ class FakeExtractor(Extractor):
         ):
             intent = "expense"
 
+        handling_kind = _handling_kind(lowered)
+        if intent == "unknown" and _is_handling(lowered, handling_kind):
+            intent = "handling"
+            if handling_kind:
+                fields["kind"] = handling_kind
+
         lot_code = _affirmed_lot_code(lowered)
         if lot_code:
             fields["lot_code"] = lot_code
@@ -88,6 +115,8 @@ class FakeExtractor(Extractor):
             fields["weighed_on"] = event_date.isoformat()
         elif intent == "vaccination" and event_date:
             fields["applied_on"] = event_date.isoformat()
+        elif intent == "handling" and event_date:
+            fields["done_on"] = event_date.isoformat()
         elif intent == "expense" and event_date:
             fields["spent_on"] = event_date.isoformat()
         elif event_date and intent == "unknown":
@@ -159,6 +188,8 @@ class FakeExtractor(Extractor):
             intent = "expense"
         if intent == "unknown" and fields.get("product"):
             intent = "vaccination"
+        if intent == "unknown" and fields.get("kind"):
+            intent = "handling"
 
         confidence = "high" if intent != "unknown" and not uncertain else "low"
         payload = {

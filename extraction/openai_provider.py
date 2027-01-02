@@ -12,16 +12,18 @@ from extraction.schema import Extraction, ExtractionError, validate_extraction
 SYSTEM_PROMPT = """Você extrai dados de mensagens de fazendeiros.
 Responda só com JSON neste formato:
 {
-  "intent": "weighing" | "vaccination" | "expense" | "unknown",
+  "intent": "weighing" | "vaccination" | "handling" | "expense" | "unknown",
   "confidence": "high" | "low",
   "fields": {},
   "missing": [],
   "uncertain": []
 }
 Campos permitidos: lot_code, weighed_on, avg_weight_kg, heads_weighed,
-product, applied_on, next_dose_on, category, amount, spent_on, due_on, paid.
-Datas em YYYY-MM-DD. Não invente valor, data, lote, peso, produto ou quantidade.
+product, applied_on, next_dose_on, kind, done_on, category, amount, spent_on, due_on, paid.
+Datas em YYYY-MM-DD. Não invente valor, data, lote, peso, produto, manejo ou quantidade.
 Se um dado não estiver na mensagem, omita o campo.
+No manejo, kind é o tipo dito, como vermifugação, castração, desmama, marcação ou troca de pasto.
+Se a mensagem só disser manejo, sem o tipo, omita kind.
 Na despesa, o lote é opcional. Se a mensagem não citar lote, omita lot_code.
 Se a correção disser que não é de lote, que é despesa geral ou que é sem lote, omita lot_code.
 Numa correção que cita lote negado e lote novo, como "não é do lote 1, é do lote 2",

@@ -38,7 +38,7 @@ from assistant.replies import (
 from extraction.dates import parse_day_only, parse_relative_date
 from extraction.factory import get_extractor
 from extraction.schema import ExtractionError
-from herd.models import Expense, FarmPhoneSession, FarmUser, Lot, Vaccination, Weighing
+from herd.models import Expense, FarmPhoneSession, FarmUser, Handling, Lot, Vaccination, Weighing
 from herd.permissions import can_record, can_view
 from herd.phones import normalize_phone
 from messaging.models import Conversation, InboundMessage
@@ -49,6 +49,7 @@ from transcription.factory import get_transcriber
 REQUIRED = {
     "weighing": ["lot_code", "weighed_on", "avg_weight_kg", "heads_weighed"],
     "vaccination": ["lot_code", "product", "applied_on", "next_dose_on"],
+    "handling": ["lot_code", "kind", "done_on"],
     "expense": ["category", "amount", "spent_on", "paid", "due_on"],
 }
 
@@ -552,7 +553,7 @@ def _parse_lot_answer(text: str):
 def _parse_field(field: str, text: str, today: date):
     if field == "lot_code":
         return _parse_lot_answer(text)
-    if field in {"weighed_on", "applied_on", "spent_on", "next_dose_on", "due_on"}:
+    if field in {"weighed_on", "applied_on", "spent_on", "next_dose_on", "due_on", "done_on"}:
         parsed = parse_relative_date(text, today) or parse_day_only(text, today)
         return parsed.isoformat() if parsed else None
     if field in {"avg_weight_kg", "amount"}:
@@ -565,8 +566,10 @@ def _parse_field(field: str, text: str, today: date):
         if is_no(text):
             return False
         return None
-    if field in {"product", "category"}:
+    if field in {"product", "category", "kind"}:
         value = text.strip()
+        if field == "kind" and (is_yes(value) or is_no(value)):
+            return None
         return value or None
     return None
 
@@ -604,6 +607,14 @@ def _save_draft(conversation, user, inbound) -> str:
                     product=fields["product"],
                     applied_on=date.fromisoformat(fields["applied_on"]),
                     next_dose_on=date.fromisoformat(fields["next_dose_on"]),
+                    source_message=source,
+                )
+            elif intent == "handling":
+                Handling.objects.create(
+                    farm=user.farm,
+                    lot=lot,
+                    kind=fields["kind"],
+                    done_on=date.fromisoformat(fields["done_on"]),
                     source_message=source,
                 )
             elif intent == "expense":
