@@ -1,4 +1,3 @@
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
@@ -9,7 +8,7 @@ from django.db import IntegrityError, transaction
 from assistant import clock
 from assistant.expense_answers import answer_expense_question
 from assistant.external import ExternalCallNeeded, ExternalCalls, Extract, Transcribe
-from assistant.records import LOT_FIELD, UNKNOWN_INTENT, Draft, Field, read_lot
+from assistant.records import LOT_FIELD, UNKNOWN_INTENT, Draft, Field
 from assistant.replies import (
     ask_again,
     ask_correction,
@@ -33,6 +32,7 @@ from assistant.replies import (
     unknown_phone,
 )
 from extraction.schema import Extraction, ExtractionError
+from extraction.values import read_lot_answer, read_lots
 from herd.models import FarmPhoneSession, FarmUser, Lot
 from herd.permissions import can_record
 from herd.phones import normalize_phone
@@ -292,7 +292,8 @@ def _handle_new(turn: Turn) -> str:
         return not_understood()
 
     draft = Draft(extraction.intent, dict(extraction.fields), list(extraction.uncertain))
-    return _deny_unless_allowed(turn, draft) or _continue_draft(turn, draft)
+    denied = _deny_unless_allowed(turn, draft)
+    return denied or _ask_unclear_lot(turn, draft) or _continue_draft(turn, draft)
 
 
 def _handle_correction(turn: Turn) -> str:
@@ -308,18 +309,24 @@ def _handle_correction(turn: Turn) -> str:
         turn.inbound.status = InboundMessage.Status.NEEDS_INFO
         return not_understood()
 
-    if not draft.record.requires_lot:
-        if _denies_lot_without_affirming(turn.text):
-            draft.fields.pop(LOT_FIELD, None)
-            return _ask(turn, draft, LOT_OR_GENERAL, ask_lot_or_general())
-        if _clears_lot(turn.text) and not _cites_lot(turn.text, extraction):
-            draft.fields.pop(LOT_FIELD, None)
+    cites_lot = extraction.fields.get(LOT_FIELD) or read_lots(turn.text).affirmed
+    if not draft.record.requires_lot and _clears_lot(turn.text) and not cites_lot:
+        draft.fields.pop(LOT_FIELD, None)
 
     denied = _deny_unless_allowed(turn, draft)
     if denied:
         return denied
     conversation.source_message = turn.inbound
-    return _continue_draft(turn, draft)
+    return _ask_unclear_lot(turn, draft) or _continue_draft(turn, draft)
+
+
+def _ask_unclear_lot(turn: Turn, draft: Draft) -> str | None:
+    if not read_lots(turn.text).unclear:
+        return None
+    draft.fields.pop(LOT_FIELD, None)
+    if draft.record.requires_lot:
+        return None
+    return _ask(turn, draft, LOT_OR_GENERAL, ask_lot_or_general())
 
 
 def _corrected(draft: Draft, extraction: Extraction) -> Draft:
@@ -366,11 +373,12 @@ def _collect_field(turn: Turn, draft: Draft, field: Field) -> str | None:
 
 
 def _collect_lot_or_general(turn: Turn, draft: Draft) -> str | None:
-    if _clears_lot(turn.text) or "geral" in turn.text.lower():
+    code = read_lot_answer(turn.text)
+    cites_general = "geral" in turn.text.lower()
+    if code is None and (cites_general or _clears_lot(turn.text)):
         draft.fields.pop(LOT_FIELD, None)
         return None
-    code = read_lot(turn.text)
-    if code is None:
+    if code is None or cites_general:
         return ask_lot_or_general()
     draft.fields[LOT_FIELD] = code
     return None
@@ -381,7 +389,7 @@ def _collect_lot_confirm(turn: Turn, draft: Draft) -> str | None:
     if is_no(turn.text):
         return _ask(turn, draft, LOT_FIELD, draft.record.field(LOT_FIELD).prompt)
     confirmed = is_yes(turn.text) and len(lots) == 1
-    code = lots[0].code if confirmed else read_lot(turn.text)
+    code = lots[0].code if confirmed else read_lot_answer(turn.text)
     if code is None:
         return ask_lot_confirm(lots[0].name if lots else "")
     draft.fields[LOT_FIELD] = code
@@ -455,25 +463,6 @@ def _ask_missing(turn: Turn, draft: Draft, field: Field) -> str:
         if len(lots) == 1:
             return _ask(turn, draft, LOT_CONFIRM, ask_lot_confirm(lots[0].name))
     return _ask(turn, draft, field.name, field.prompt)
-
-
-def _denies_lot_without_affirming(text: str) -> bool:
-    lowered = (text or "").lower()
-    if not re.search(r"n(?:ão|ao)\s+(?:é|e)\s+d[oa]\s+lote\s*\d+", lowered):
-        return False
-    affirmed = []
-    for match in re.finditer(r"\blote\s*(\d+)\b", lowered):
-        prefix = lowered[: match.start()]
-        if re.search(r"n(?:ão|ao)\s+(?:é|e)\s+d[oa]\s+$", prefix):
-            continue
-        affirmed.append(int(match.group(1)))
-    return not affirmed
-
-
-def _cites_lot(text: str, extraction) -> bool:
-    if extraction.fields.get("lot_code"):
-        return True
-    return bool(re.search(r"\blote\s*\d+\b", (text or "").lower()))
 
 
 def _clears_lot(text: str) -> bool:

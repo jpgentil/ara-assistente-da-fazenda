@@ -10,9 +10,8 @@ from assistant.replies import (
     format_money,
     is_no,
     is_yes,
-    parse_decimal_answer,
-    parse_int_answer,
 )
+from extraction.values import read_count_answer, read_decimal_answer
 
 
 class ReplyHelperTests(SimpleTestCase):
@@ -31,23 +30,23 @@ class ReplyHelperTests(SimpleTestCase):
         self.assertEqual(format_kg("412.5"), "412,5 kg")
 
     def test_decimal_and_integer_answers(self):
-        self.assertEqual(parse_decimal_answer("1.900 reais"), "1900")
-        self.assertEqual(parse_decimal_answer("412,5 kg"), "412.5")
-        self.assertIsNone(parse_decimal_answer("muito"))
-        self.assertIsNone(parse_decimal_answer("0"))
-        self.assertEqual(parse_int_answer("50 cabeças"), 50)
-        self.assertEqual(parse_int_answer("30"), 30)
-        self.assertEqual(parse_int_answer("30 cabeças"), 30)
-        self.assertEqual(parse_int_answer("1.200"), 1200)
-        self.assertIsNone(parse_int_answer("nenhuma"))
-        self.assertIsNone(parse_int_answer("uns 30, 2 morreram"))
-        self.assertIsNone(parse_int_answer("30 e 2"))
-        self.assertIsNone(parse_int_answer("12,5"))
-        self.assertIsNone(parse_int_answer("uns 30"))
-        self.assertIsNone(parse_int_answer("mais ou menos 30"))
-        self.assertIsNone(parse_decimal_answer("30 e 2"))
-        self.assertIsNone(parse_decimal_answer("uns 30"))
-        self.assertIsNone(parse_decimal_answer("mais ou menos 412"))
+        self.assertEqual(read_decimal_answer("1.900 reais"), "1900")
+        self.assertEqual(read_decimal_answer("412,5 kg"), "412.5")
+        self.assertIsNone(read_decimal_answer("muito"))
+        self.assertIsNone(read_decimal_answer("0"))
+        self.assertEqual(read_count_answer("50 cabeças"), 50)
+        self.assertEqual(read_count_answer("30"), 30)
+        self.assertEqual(read_count_answer("30 cabeças"), 30)
+        self.assertEqual(read_count_answer("1.200"), 1200)
+        self.assertIsNone(read_count_answer("nenhuma"))
+        self.assertIsNone(read_count_answer("uns 30, 2 morreram"))
+        self.assertIsNone(read_count_answer("30 e 2"))
+        self.assertIsNone(read_count_answer("12,5"))
+        self.assertIsNone(read_count_answer("uns 30"))
+        self.assertIsNone(read_count_answer("mais ou menos 30"))
+        self.assertIsNone(read_decimal_answer("30 e 2"))
+        self.assertIsNone(read_decimal_answer("uns 30"))
+        self.assertIsNone(read_decimal_answer("mais ou menos 412"))
 
     def test_confirmation_repeats_understood_fields(self):
         fields = {"weighed_on": "2026-12-30", "avg_weight_kg": "412", "heads_weighed": 50}
@@ -84,10 +83,10 @@ class ReplyHelperTests(SimpleTestCase):
     def test_heads_answer_with_other_meaning_is_not_a_number(self):
         for text in ("do lote 3", "menos de 30", "30 mil", "não sei, 30", "-30", "30%", "dia 30"):
             with self.subTest(text=text):
-                self.assertIsNone(parse_int_answer(text))
+                self.assertIsNone(read_count_answer(text))
         for text in ("foram 30", "pesei 30 cabeças", "30 bois", "deu 30.", "30 cabeça"):
             with self.subTest(text=text):
-                self.assertEqual(parse_int_answer(text), 30)
+                self.assertEqual(read_count_answer(text), 30)
 
     def test_expense_list_stays_within_whatsapp_limit(self):
         rows = [(f"item-{index}", "100") for index in range(400)]

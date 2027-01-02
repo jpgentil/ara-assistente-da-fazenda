@@ -1,4 +1,3 @@
-import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -12,10 +11,9 @@ from assistant.replies import (
     format_money,
     is_no,
     is_yes,
-    parse_decimal_answer,
-    parse_int_answer,
 )
-from extraction.dates import parse_expected_date, parse_past_date, parse_past_day
+from extraction.dates import read_expected_date, read_past_date
+from extraction.values import read_count_answer, read_decimal_answer, read_lot_answer
 from herd.models import Expense, Farm, Lot, Vaccination, Weighing
 
 type Fields = dict[str, Any]
@@ -35,24 +33,8 @@ class Kind(StrEnum):
     YES_NO = "yes_no"
 
 
-def read_lot(text: str) -> int | None:
-    lowered = text.lower()
-    match = re.search(r"\blote\s*(\d+)\b", lowered)
-    if match:
-        return int(match.group(1))
-    if re.fullmatch(r"\d+", lowered.strip()):
-        return int(lowered.strip())
-    return None
-
-
-def _read_past_date(text: str, today: date) -> str | None:
-    parsed = parse_past_date(text, today) or parse_past_day(text, today)
-    return parsed.isoformat() if parsed else None
-
-
-def _read_expected_date(text: str, today: date) -> str | None:
-    parsed = parse_expected_date(text, today)
-    return parsed.isoformat() if parsed else None
+def _iso(value: date | None) -> str | None:
+    return value.isoformat() if value else None
 
 
 def _read_yes_no(text: str) -> bool | None:
@@ -62,11 +44,11 @@ def _read_yes_no(text: str) -> bool | None:
 
 
 ANSWER_READERS: dict[Kind, Callable[[str, date], Any]] = {
-    Kind.LOT: lambda text, today: read_lot(text),
-    Kind.PAST_DATE: _read_past_date,
-    Kind.EXPECTED_DATE: _read_expected_date,
-    Kind.DECIMAL: lambda text, today: parse_decimal_answer(text),
-    Kind.COUNT: lambda text, today: parse_int_answer(text),
+    Kind.LOT: lambda text, today: read_lot_answer(text),
+    Kind.PAST_DATE: lambda text, today: _iso(read_past_date(text, today)),
+    Kind.EXPECTED_DATE: lambda text, today: _iso(read_expected_date(text, today)),
+    Kind.DECIMAL: lambda text, today: read_decimal_answer(text),
+    Kind.COUNT: lambda text, today: read_count_answer(text),
     Kind.TEXT: lambda text, today: text.strip() or None,
     Kind.YES_NO: lambda text, today: _read_yes_no(text),
 }
