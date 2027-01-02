@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 from pathlib import Path
@@ -6,12 +7,12 @@ from unittest.mock import patch
 from django.test import SimpleTestCase
 
 from scripts.automerge_gate import (
+    check_state,
     latest_check_runs,
     main,
     owned_paths,
     parse_codeowners,
     pattern_matches,
-    required_check_state,
 )
 
 WORKFLOW = Path(".github/workflows/automerge.yml")
@@ -61,6 +62,11 @@ def completed(name: str, conclusion: str, stamp: str = "2026-12-31T19:00:00Z") -
     }
 
 
+def all_green(**overrides) -> list[dict]:
+    names = ("Check", "Analyze", "Critical", "CodeQL")
+    return [completed(name, overrides.get(name, "success")) for name in names]
+
+
 class AutomergeGateTests(SimpleTestCase):
     def test_directory_pattern_matches_nested_files(self):
         self.assertTrue(pattern_matches("/messaging/", "messaging/views.py"))
@@ -84,27 +90,39 @@ class AutomergeGateTests(SimpleTestCase):
         )
         self.assertEqual(hits, ["messaging/views.py", "config/settings.py"])
 
-    def test_required_checks_pending_when_analyze_is_missing(self):
-        runs = [completed("Check", "success")]
-        self.assertEqual(required_check_state(runs), "pending")
+    def test_any_missing_check_is_pending(self):
+        for missing in ("Check", "Analyze", "Critical", "CodeQL"):
+            with self.subTest(missing=missing):
+                runs = [run for run in all_green() if run["name"] != missing]
+                self.assertEqual(check_state(runs), "pending")
+        self.assertEqual(check_state([]), "pending")
 
-    def test_required_checks_fail_when_latest_analyze_failed(self):
+    def test_any_check_that_is_not_successful_fails(self):
+        for name in ("Check", "Analyze", "Critical", "CodeQL"):
+            for conclusion in ("failure", "cancelled", "skipped", "neutral", "timed_out"):
+                with self.subTest(name=name, conclusion=conclusion):
+                    self.assertEqual(check_state(all_green(**{name: conclusion})), "failed")
+
+    def test_latest_result_wins_over_an_older_success(self):
         runs = [
-            completed("Check", "success"),
-            completed("Analyze", "failure", "2026-12-31T18:00:00Z"),
+            *all_green(Analyze="failure"),
             completed("Analyze", "success", "2026-12-31T17:00:00Z"),
         ]
-        self.assertEqual(required_check_state(runs), "failed")
+        self.assertEqual(check_state(runs), "failed")
         self.assertEqual(latest_check_runs(runs)["Analyze"]["conclusion"], "failure")
 
-    def test_required_checks_succeed_when_both_are_green(self):
-        runs = [completed("Check", "success"), completed("Analyze", "success")]
-        self.assertEqual(required_check_state(runs), "success")
+    def test_all_green_checks_succeed(self):
+        self.assertEqual(check_state(all_green()), "success")
+
+    def test_an_extra_check_also_has_to_pass(self):
+        self.assertEqual(check_state([*all_green(), completed("Extra", "success")]), "success")
+        self.assertEqual(check_state([*all_green(), completed("Extra", "failure")]), "failed")
+        running = {"name": "Extra", "status": "in_progress", "conclusion": None}
+        self.assertEqual(check_state([*all_green(), running]), "pending")
 
     def test_queued_rerun_stays_pending_even_if_older_run_was_green(self):
         runs = [
-            completed("Check", "success"),
-            completed("Analyze", "success"),
+            *all_green(),
             {
                 "name": "Analyze",
                 "status": "queued",
@@ -113,13 +131,13 @@ class AutomergeGateTests(SimpleTestCase):
                 "started_at": None,
             },
         ]
-        self.assertEqual(required_check_state(runs), "pending")
+        self.assertEqual(check_state(runs), "pending")
 
 
 class AutomergeWorkflowCheckoutTests(SimpleTestCase):
     def test_every_checkout_pins_main_and_never_uses_pull_request_code(self):
         text = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("\n  pull_request_target:\n", text)
+        self.assertNotIn("pull_request_target", text)
         self.assertNotIn("\n  pull_request:\n", text)
         steps = checkout_steps(text)
         self.assertTrue(steps)
@@ -130,6 +148,22 @@ class AutomergeWorkflowCheckoutTests(SimpleTestCase):
             lowered = ref.lower()
             for marker in FORBIDDEN_CHECKOUT_REFS:
                 self.assertNotIn(marker, lowered)
+
+    def test_gate_runs_after_every_pull_request_workflow(self):
+        folder = WORKFLOW.parent
+        listed = WORKFLOW.read_text(encoding="utf-8").split("workflows:\n", 1)[1]
+        listed = listed.split("types:", 1)[0]
+        for path in folder.glob("*.yml"):
+            text = path.read_text(encoding="utf-8")
+            if "\n  pull_request:" in text:
+                name = text.splitlines()[0].removeprefix("name: ")
+                with self.subTest(workflow=name):
+                    self.assertIn(f"- {name}\n", listed)
+
+    def test_label_changes_reach_the_gate_through_the_critical_workflow(self):
+        text = (WORKFLOW.parent / "critical-gate.yml").read_text(encoding="utf-8")
+        for event in ("opened", "synchronize", "labeled", "unlabeled"):
+            self.assertIn(f"- {event}\n", text)
 
 
 class AutomergeGateFlowTests(SimpleTestCase):
@@ -144,12 +178,14 @@ class AutomergeGateFlowTests(SimpleTestCase):
             "base": {"ref": "main", "sha": "base-sha"},
             "head": {"sha": "head-sha", "repo": {"full_name": "owner/repo"}},
         }
+        self.files = [{"filename": "README.md"}]
+        self.codeowners = ""
         self.event_path = self._write_event()
 
     def _write_event(self) -> str:
         path = "/tmp/automerge-event.json"
         with open(path, "w", encoding="utf-8") as handle:
-            json.dump({"pull_request": {"number": 12}}, handle)
+            json.dump({"workflow_run": {"pull_requests": [{"number": 12}]}}, handle)
         return path
 
     def run_gate(self, checks, mergeable=True):
@@ -161,9 +197,12 @@ class AutomergeGateFlowTests(SimpleTestCase):
             if url.endswith("/pulls/12") and method == "GET":
                 return 200, self.pr, ""
             if "/pulls/12/files" in url:
-                return 200, [{"filename": "README.md"}], ""
+                return 200, self.files, ""
             if "/contents/.github/CODEOWNERS" in url:
-                return 404, {}, ""
+                content = base64.b64encode(self.codeowners.encode("utf-8")).decode("ascii")
+                return 200, {"content": content}, ""
+            if "/comments" in url and method == "GET":
+                return 200, [], ""
             if "/check-runs" in url:
                 return 200, {"check_runs": checks}, ""
             if url.endswith("/pulls/12/merge"):
@@ -174,7 +213,7 @@ class AutomergeGateFlowTests(SimpleTestCase):
 
         env = {
             "GITHUB_REPOSITORY": "owner/repo",
-            "GITHUB_EVENT_NAME": "pull_request_target",
+            "GITHUB_EVENT_NAME": "workflow_run",
             "GITHUB_EVENT_PATH": self.event_path,
             "GH_TOKEN": "token",
         }
@@ -187,28 +226,28 @@ class AutomergeGateFlowTests(SimpleTestCase):
 
     def test_green_mergeable_pull_request_is_squash_merged_with_head_sha(self):
         calls = self.run_gate(
-            [completed("Check", "success"), completed("Analyze", "success")],
+            all_green(),
         )
         merges = [call for call in calls if call[0] == "PUT"]
         self.assertEqual(len(merges), 1)
         self.assertEqual(merges[0][2], {"merge_method": "squash", "sha": "head-sha"})
         self.assertFalse(any(call[1].endswith("/graphql") for call in calls))
 
-    def test_pending_checks_enable_native_auto_merge(self):
-        calls = self.run_gate([completed("Check", "success")])
-        self.assertTrue(any(call[1].endswith("/graphql") for call in calls))
+    def test_pending_checks_wait_without_native_auto_merge(self):
+        calls = self.run_gate([completed("Check", "success"), completed("Analyze", "success")])
+        self.assertFalse(any(call[1].endswith("/graphql") for call in calls))
         self.assertFalse(any(call[0] == "PUT" for call in calls))
 
     def test_failed_checks_do_not_merge(self):
         calls = self.run_gate(
-            [completed("Check", "success"), completed("Analyze", "failure")],
+            all_green(Critical="failure"),
         )
         self.assertFalse(any(call[0] == "PUT" for call in calls))
         self.assertFalse(any(call[1].endswith("/graphql") for call in calls))
 
     def test_pull_request_that_is_not_mergeable_yet_does_not_fail(self):
         calls = self.run_gate(
-            [completed("Check", "success"), completed("Analyze", "success")],
+            all_green(),
             mergeable=False,
         )
         self.assertFalse(any(call[0] == "PUT" for call in calls))
@@ -216,6 +255,13 @@ class AutomergeGateFlowTests(SimpleTestCase):
     def test_pull_request_that_does_not_target_main_is_left_alone(self):
         self.pr["base"]["ref"] = "cursor/other"
         calls = self.run_gate(
-            [completed("Check", "success"), completed("Analyze", "success")],
+            all_green(),
         )
         self.assertFalse(any(call[0] == "PUT" for call in calls))
+
+    def test_moving_a_sensitive_file_out_of_its_folder_does_not_merge(self):
+        self.codeowners = "/herd/ @jpgentil\n"
+        self.files = [{"filename": "docs/models.py", "previous_filename": "herd/models.py"}]
+        calls = self.run_gate(all_green())
+        self.assertFalse(any(call[0] == "PUT" for call in calls))
+        self.assertTrue(any(call[0] == "DELETE" for call in calls))
