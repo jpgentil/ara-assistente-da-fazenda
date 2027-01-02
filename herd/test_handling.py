@@ -193,6 +193,54 @@ class HandlingAssistantTests(TestCase):
         self.assertEqual(Handling.objects.count(), 1)
         self.assertEqual(InboundMessage.objects.filter(external_id="hdup-2").count(), 1)
 
+    def test_handling_confirmation_matches_saved_fields_and_repeated_yes_saves_once(self):
+        cases = (
+            ("Vermifuguei o lote 1 hoje", None),
+            ("Castrei o lote 1 ontem", None),
+            ("Fiz a desmama do lote 1 hoje", None),
+            ("Marquei o lote 1 hoje", None),
+            ("Troquei o lote 1 de pasto hoje", None),
+            ("Fiz o manejo do lote 1 hoje", "banho carrapaticida"),
+        )
+        for index, (text, follow) in enumerate(cases, start=1):
+            Handling.objects.all().delete()
+            reply = send(text, f"hinv-{index}a")
+            if follow:
+                self.assertEqual(reply, "Qual foi o manejo?")
+                reply = send(follow, f"hinv-{index}b")
+            self.assertIn("Confirma?", reply)
+            confirmation = reply
+            saved_reply = send("sim", f"hinv-{index}c")
+            self.assertEqual(saved_reply, "Salvei o manejo.")
+            handling = Handling.objects.get()
+            self.assertIn(f"manejo do {handling.lot.name}", confirmation)
+            self.assertIn(handling.kind, confirmation)
+            self.assertIn(handling.done_on.strftime("%d/%m/%Y"), confirmation)
+            again = send("sim", f"hinv-{index}c")
+            self.assertEqual(again, "Salvei o manejo.")
+            self.assertEqual(Handling.objects.count(), 1)
+
+        Handling.objects.all().delete()
+        send("Vermifuguei o lote 1 hoje", "hinv-race-1")
+        source = InboundMessage.objects.get(external_id="hinv-race-1")
+        Handling.objects.create(
+            farm=self.farm,
+            lot=self.lot,
+            kind="vermifugação",
+            done_on=TODAY,
+            source_message=source,
+        )
+        reply = send("sim", "hinv-race-2")
+        self.assertEqual(reply, "Salvei o manejo.")
+        self.assertEqual(Handling.objects.count(), 1)
+        reply = send("sim", "hinv-race-3")
+        self.assertNotEqual(reply, "Não consegui salvar. Pode repetir?")
+        self.assertEqual(Handling.objects.count(), 1)
+        handling = Handling.objects.get()
+        self.assertEqual(handling.kind, "vermifugação")
+        self.assertEqual(handling.lot, self.lot)
+        self.assertEqual(handling.source_message, source)
+
     def test_records_stay_on_the_user_farm(self):
         other = Farm.objects.create(name="Outra Fazenda")
         FarmUser.objects.create(

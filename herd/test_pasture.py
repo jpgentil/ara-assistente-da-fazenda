@@ -239,6 +239,52 @@ class PastureAssistantTests(TestCase):
         self.assertEqual(work.kind, "roçagem")
         self.assertIsNone(work.lot)
 
+    def test_pasture_confirmation_matches_saved_fields_and_repeated_yes_saves_once(self):
+        cases = (
+            "Rocei o piquete 1 hoje",
+            "Rocei o piquete 1 com o lote 1 ontem",
+            "Coloquei o lote 1 no piquete 1 hoje",
+            "Tirei o lote 1 do piquete 1 hoje",
+            "Adubei o piquete 1 hoje",
+            "Adubei o piquete 1 com o lote 1 hoje",
+            "Fiz a reforma do piquete 1 hoje",
+        )
+        for index, text in enumerate(cases, start=1):
+            PastureWork.objects.all().delete()
+            reply = send(text, f"pinv-{index}a")
+            self.assertIn("Confirma?", reply)
+            confirmation = reply
+            saved_reply = send("sim", f"pinv-{index}b")
+            self.assertEqual(saved_reply, "Salvei o manejo de pasto.")
+            work = PastureWork.objects.get()
+            self.assertIn(work.pasture.name, confirmation)
+            self.assertIn(work.kind, confirmation)
+            self.assertIn(work.worked_on.strftime("%d/%m/%Y"), confirmation)
+            if work.lot_id:
+                self.assertIn(work.lot.name, confirmation)
+            else:
+                self.assertNotIn("Lote ", confirmation)
+            again = send("sim", f"pinv-{index}b")
+            self.assertEqual(again, "Salvei o manejo de pasto.")
+            self.assertEqual(PastureWork.objects.count(), 1)
+
+        PastureWork.objects.all().delete()
+        send("Rocei o piquete 1 hoje", "pinv-race-1")
+        source = InboundMessage.objects.get(external_id="pinv-race-1")
+        PastureWork.objects.create(
+            farm=self.farm,
+            pasture=self.pasture,
+            kind="roçagem",
+            worked_on=TODAY,
+            source_message=source,
+        )
+        reply = send("sim", "pinv-race-2")
+        self.assertEqual(reply, "Salvei o manejo de pasto.")
+        self.assertEqual(PastureWork.objects.count(), 1)
+        reply = send("sim", "pinv-race-3")
+        self.assertNotEqual(reply, "Não consegui salvar. Pode repetir?")
+        self.assertEqual(PastureWork.objects.count(), 1)
+
 
 class PastureIsolationTests(TestCase):
     def setUp(self):

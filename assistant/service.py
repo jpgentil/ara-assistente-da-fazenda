@@ -73,6 +73,13 @@ REQUIRED = {
     "expense": ["category", "amount", "spent_on", "paid", "due_on"],
 }
 PASTURE_LOT_KINDS = frozenset({"entrada", "saída"})
+RECORD_BY_INTENT = {
+    "weighing": Weighing,
+    "vaccination": Vaccination,
+    "handling": Handling,
+    "pasture": PastureWork,
+    "expense": Expense,
+}
 
 
 def handle_inbound(message: InternalMessage, today: date | None = None) -> str:
@@ -402,15 +409,6 @@ def _handle_correction(conversation, user, inbound, text, today) -> str:
         if extraction.intent != "unknown":
             draft["intent"] = extraction.intent
 
-    if (
-        draft.get("intent") == "pasture"
-        and (draft.get("fields") or {}).get("work_kind") not in PASTURE_LOT_KINDS
-    ):
-        fields = dict(draft.get("fields") or {})
-        if not _cites_lot(text, extraction):
-            fields.pop("lot_code", None)
-            draft["fields"] = fields
-
     if draft.get("intent") == "expense" and _denies_lot_without_affirming(text):
         fields = dict(draft.get("fields") or {})
         fields.pop("lot_code", None)
@@ -442,7 +440,7 @@ def _handle_correction(conversation, user, inbound, text, today) -> str:
     if denied:
         return denied
 
-    conversation.source_message = inbound
+    conversation.source_message = conversation.source_message or inbound
     return _continue_draft(conversation, user, inbound, draft)
 
 
@@ -545,7 +543,33 @@ def _handle_confirmation(conversation, user, inbound, text) -> str:
     return ask_yes_or_no()
 
 
+def _normalize_draft(user, draft) -> dict:
+    draft = {
+        "intent": draft.get("intent"),
+        "fields": dict(draft.get("fields") or {}),
+        "uncertain": list(draft.get("uncertain") or []),
+    }
+    fields = draft["fields"]
+    intent = draft.get("intent")
+    if intent == "pasture" and fields.get("work_kind") not in PASTURE_LOT_KINDS:
+        fields.pop("lot_code", None)
+        fields.pop("lot_name", None)
+    if intent == "pasture" and fields.get("pasture_name"):
+        pasture = _pasture_by_name(user, fields.get("pasture_name"))
+        if pasture is not None and pasture.farm_id == user.farm_id:
+            fields["pasture_name"] = pasture.name
+    lot = _lot_by_code(user, fields.get("lot_code"))
+    if lot is not None and lot.farm_id == user.farm_id:
+        fields["lot_code"] = lot.code
+        fields["lot_name"] = lot.name
+    else:
+        fields.pop("lot_name", None)
+    draft["fields"] = fields
+    return draft
+
+
 def _continue_draft(conversation, user, inbound, draft) -> str:
+    draft = _normalize_draft(user, draft)
     fields = dict(draft.get("fields") or {})
     intent = draft.get("intent")
     denied = _deny_unless_allowed(user, intent, conversation, inbound)
@@ -658,8 +682,7 @@ def _continue_draft(conversation, user, inbound, draft) -> str:
         InboundMessage.objects.filter(pk=conversation.source_message_id).update(
             status=InboundMessage.Status.AWAITING_CONFIRMATION
         )
-    lot = _lot_by_code(user, fields.get("lot_code"))
-    return confirmation(draft, lot.name if lot else "")
+    return confirmation(draft)
 
 
 def _missing_fields(intent: str, fields: dict, uncertain: list) -> list[str]:
@@ -840,7 +863,7 @@ def _normalize_pasture_kind(value: str) -> str | None:
 
 
 def _save_draft(conversation, user, inbound) -> str:
-    draft = conversation.draft or {}
+    draft = _normalize_draft(user, conversation.draft or {})
     intent = draft.get("intent")
     denied = _deny_unless_allowed(user, intent, conversation, inbound)
     if denied:
@@ -872,6 +895,8 @@ def _save_draft(conversation, user, inbound) -> str:
         return _continue_draft(conversation, user, inbound, draft)
 
     source = conversation.source_message or inbound
+    if _saved_from_source(intent, source):
+        return _mark_saved(conversation, inbound, source, intent)
     try:
         with transaction.atomic():
             if intent == "weighing":
@@ -904,7 +929,7 @@ def _save_draft(conversation, user, inbound) -> str:
                 PastureWork.objects.create(
                     farm=user.farm,
                     pasture=pasture,
-                    lot=lot if lot_required else None,
+                    lot=lot,
                     kind=fields["work_kind"],
                     worked_on=date.fromisoformat(fields["worked_on"]),
                     source_message=source,
@@ -943,16 +968,27 @@ def _save_draft(conversation, user, inbound) -> str:
                 inbound.status = InboundMessage.Status.FAILED
                 return not_understood()
     except IntegrityError:
-        inbound.status = InboundMessage.Status.SAVED
-        _reset(conversation)
-        return saved(intent)
+        return _mark_saved(conversation, inbound, source, intent)
     except ValidationError:
+        if _saved_from_source(intent, source):
+            return _mark_saved(conversation, inbound, source, intent)
         inbound.status = InboundMessage.Status.NEEDS_INFO
         conversation.state = Conversation.State.CORRECTING
         conversation.pending_field = ""
         conversation.save()
         return save_failed()
 
+    return _mark_saved(conversation, inbound, source, intent)
+
+
+def _saved_from_source(intent, source) -> bool:
+    model = RECORD_BY_INTENT.get(intent)
+    if model is None or source is None:
+        return False
+    return model.objects.filter(source_message=source).exists()
+
+
+def _mark_saved(conversation, inbound, source, intent) -> str:
     InboundMessage.objects.filter(pk=source.pk).update(status=InboundMessage.Status.SAVED)
     inbound.status = InboundMessage.Status.SAVED
     _reset(conversation)
