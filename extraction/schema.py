@@ -101,14 +101,14 @@ def _parse_decimal(value):
     return format(number, "f")
 
 
-def _parse_int(value):
+def _parse_int(value, allow_zero=False):
     if value in (None, ""):
         return None
     try:
         number = int(value)
     except (TypeError, ValueError) as exc:
         raise ExtractionError(f"invalid integer: {value}") from exc
-    if number <= 0:
+    if number < 0 or (number == 0 and not allow_zero):
         raise ExtractionError(f"integer must be positive: {value}")
     return number
 
@@ -138,7 +138,7 @@ def validate_extraction(payload: dict) -> Extraction:
         elif key in DECIMAL_FIELDS:
             fields[key] = _parse_decimal(value)
         elif key in INT_FIELDS:
-            fields[key] = _parse_int(value)
+            fields[key] = _parse_int(value, allow_zero=(key == "lot_code"))
         elif key == "paid":
             if isinstance(value, bool):
                 fields[key] = value

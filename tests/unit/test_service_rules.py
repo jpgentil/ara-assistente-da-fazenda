@@ -114,6 +114,8 @@ class ServiceRuleTests(SimpleTestCase):
         self.assertIsNone(_parse_field("kind", "   ", TODAY))
         self.assertIsNone(_parse_field("kind", "não", TODAY))
         self.assertIsNone(_parse_field("kind", "sim", TODAY))
+        self.assertIsNone(_parse_field("kind", "x" * 130, TODAY))
+        self.assertEqual(_parse_lot_answer("lote 0"), 0)
         self.assertEqual(_parse_field("worked_on", "hoje", TODAY), "2026-12-30")
         self.assertEqual(_parse_field("work_kind", "roçagem", TODAY), "roçagem")
         self.assertIsNone(_parse_field("work_kind", "não", TODAY))

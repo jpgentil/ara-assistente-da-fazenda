@@ -219,6 +219,26 @@ class PastureAssistantTests(TestCase):
         self.assertIn("manejo do Lote 1", reply)
         self.assertEqual(PastureWork.objects.count(), 0)
 
+        send("não", "ph-2")
+        reply = send("Mudei o lote 1 de pasto hoje", "ph-3")
+        self.assertIn("troca de pasto", reply)
+        self.assertIn("manejo do Lote 1", reply)
+        self.assertNotIn("Não achei esse pasto", reply)
+        self.assertEqual(PastureWork.objects.count(), 0)
+
+    def test_correction_from_entry_to_mowing_drops_the_lot(self):
+        send("Coloquei o lote 1 no piquete 1 hoje", "pdraft-1")
+        send("não", "pdraft-2")
+        reply = send("foi roçagem", "pdraft-3")
+        self.assertIn("roçagem", reply)
+        self.assertNotIn("Lote 1", reply)
+        self.assertEqual(PastureWork.objects.count(), 0)
+
+        send("sim", "pdraft-4")
+        work = PastureWork.objects.get()
+        self.assertEqual(work.kind, "roçagem")
+        self.assertIsNone(work.lot)
+
 
 class PastureIsolationTests(TestCase):
     def setUp(self):
@@ -246,6 +266,30 @@ class PastureIsolationTests(TestCase):
                 worked_on=TODAY,
             )
         self.assertEqual(PastureWork.objects.count(), 0)
+
+    def test_deleting_lot_keeps_pasture_work(self):
+        work = PastureWork.objects.create(
+            farm=self.farm,
+            pasture=self.pasture,
+            lot=self.lot,
+            kind="entrada",
+            worked_on=TODAY,
+        )
+        mowing = PastureWork.objects.create(
+            farm=self.farm,
+            pasture=self.pasture,
+            lot=self.lot,
+            kind="roçagem",
+            worked_on=TODAY,
+        )
+        self.lot.delete()
+        work.refresh_from_db()
+        mowing.refresh_from_db()
+        self.assertIsNone(work.lot)
+        self.assertIsNone(mowing.lot)
+        self.assertEqual(work.farm, self.farm)
+        self.assertEqual(mowing.pasture, self.pasture)
+        self.assertEqual(PastureWork.objects.count(), 2)
 
     def test_pasture_work_rejects_lot_from_another_farm(self):
         with self.assertRaises(ValidationError):

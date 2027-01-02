@@ -89,6 +89,11 @@ class FakeExtractorTests(SimpleTestCase):
             self.assertEqual(result.fields["kind"], kind, text)
             self.assertEqual(result.fields["lot_code"], 1, text)
 
+    def test_lot_zero_is_kept_and_not_dropped(self):
+        result = self.extract("Vermifuguei o lote 0 hoje")
+        self.assertEqual(result.intent, "handling")
+        self.assertEqual(result.fields["lot_code"], 0)
+
     def test_handling_without_date_does_not_invent_date(self):
         result = self.extract("Vermifuguei o lote 1")
         self.assertEqual(result.intent, "handling")
@@ -120,6 +125,10 @@ class FakeExtractorTests(SimpleTestCase):
         result = self.extract("Troquei o lote 1 de pasto hoje")
         self.assertEqual(result.intent, "handling")
         self.assertEqual(result.fields["kind"], "troca de pasto")
+        moved = self.extract("Mudei o lote 1 de pasto hoje")
+        self.assertEqual(moved.intent, "handling")
+        self.assertEqual(moved.fields["kind"], "troca de pasto")
+        self.assertNotIn("pasture_name", moved.fields)
 
     def test_planting_does_not_invent_area_or_variety(self):
         result = self.extract("Plantei soja no talhão 1 hoje")

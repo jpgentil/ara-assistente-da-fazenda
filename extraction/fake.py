@@ -62,7 +62,9 @@ def _pasture_name(lowered: str) -> str | None:
     match = re.search(r"\b((?:piquete|pasto)\s+[a-z0-9áàâãéêíóôõúç]+)", lowered)
     if not match:
         return None
-    if match.group(1).startswith("pasto") and "troca de pasto" in lowered:
+    if match.group(1).startswith("pasto") and (
+        "troca de pasto" in lowered or re.search(r"\b(?:troquei|mudei)\b.+\bpasto\b", lowered)
+    ):
         return None
     return match.group(1)
 
@@ -108,7 +110,11 @@ def _variety(text: str) -> str | None:
 
 
 def _is_pasture(lowered: str, kind: str | None, name: str | None) -> bool:
-    if "troca de pasto" in lowered or re.search(r"\btroquei\b.+\bpasto\b", lowered):
+    if (
+        "troca de pasto" in lowered
+        or re.search(r"\btroquei\b.+\bpasto\b", lowered)
+        or re.search(r"\bmudei\b.+\bpasto\b", lowered)
+    ):
         return False
     if name or re.search(r"\bpiquete\b", lowered):
         return True
@@ -215,7 +221,7 @@ class FakeExtractor(Extractor):
                 fields["kind"] = handling_kind
 
         lot_code = _affirmed_lot_code(lowered)
-        if lot_code:
+        if lot_code is not None:
             fields["lot_code"] = lot_code
 
         event_date = parse_relative_date(text, today)
