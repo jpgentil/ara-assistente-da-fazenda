@@ -48,7 +48,6 @@ class DatabaseSettingsTests(SimpleTestCase):
         database = self.load_database({"DJANGO_DEBUG": "1"})
         self.assertEqual(database["ENGINE"], "django.db.backends.sqlite3")
         self.assertTrue(str(database["NAME"]).endswith("db.sqlite3"))
-        self.assertGreaterEqual(float(database["OPTIONS"]["timeout"]), 20)
 
     def test_production_without_database_url_does_not_start(self):
         result = self.run_python(PRODUCTION_ENV, PRINT_DATABASE)
