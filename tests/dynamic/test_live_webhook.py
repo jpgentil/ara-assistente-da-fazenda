@@ -5,7 +5,7 @@ from django.test import LiveServerTestCase, override_settings
 
 from assistant.clock import today
 from extraction.dates import next_day_of_month
-from herd.models import Expense, Handling, Vaccination, Weighing
+from herd.models import Expense, Farm, Handling, Pasture, PastureWork, Vaccination, Weighing
 from messaging.models import InboundMessage
 from tests.dynamic.http import request_json
 
@@ -64,6 +64,24 @@ class LiveWebhookTests(LiveServerTestCase):
         weighing = Weighing.objects.get()
         self.assertEqual(weighing.heads_weighed, 50)
         self.assertEqual(str(weighing.avg_weight_kg), "412.00")
+
+    def test_pasture_mowing_is_saved_only_after_yes(self):
+        pasture, _ = Pasture.objects.get_or_create(
+            farm=Farm.objects.get(name="Fazenda Demo"), name="Piquete 1"
+        )
+        status, body = self.post_message("live-p1", "Rocei o piquete 1 hoje")
+        self.assertEqual(status, 200)
+        self.assertIn("roçagem", body["reply"])
+        self.assertIn("sim ou não", body["reply"])
+        self.assertEqual(PastureWork.objects.count(), 0)
+
+        status, body = self.post_message("live-p2", "sim")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["reply"], "Salvei o manejo de pasto.")
+        work = PastureWork.objects.get()
+        self.assertEqual(work.pasture, pasture)
+        self.assertEqual(work.kind, "roçagem")
+        self.assertEqual(work.worked_on, self.today)
 
     def test_handling_example_asks_kind_then_saves_after_yes(self):
         status, body = self.post_message("live-h1", "Fiz o manejo do lote 1 hoje")

@@ -65,6 +65,9 @@ class ReplyHelperTests(SimpleTestCase):
         self.assertEqual(prompt_for("heads_weighed"), "Quantas cabeças você pesou?")
         self.assertEqual(prompt_for("kind"), "Qual foi o manejo?")
         self.assertEqual(prompt_for("done_on"), "Qual foi a data do manejo?")
+        self.assertEqual(prompt_for("work_kind"), "Qual foi o manejo do pasto?")
+        self.assertEqual(prompt_for("pasture_name"), "Qual o piquete ou pasto?")
+        self.assertEqual(prompt_for("pasture_confirm", "Piquete 1"), "Foi no Piquete 1?")
 
     def test_expense_confirmation_names_lot_or_general_farm(self):
         fields = {
@@ -92,6 +95,23 @@ class ReplyHelperTests(SimpleTestCase):
         )
         self.assertIn("manejo do Lote 1", text)
         self.assertIn("vermifugação", text)
+        self.assertIn("30/12/2026", text)
+        self.assertIn("sim ou não", text)
+
+    def test_pasture_confirmation_repeats_pasture_kind_and_date(self):
+        text = confirmation(
+            {
+                "intent": "pasture",
+                "fields": {
+                    "pasture_name": "Piquete 1",
+                    "work_kind": "roçagem",
+                    "worked_on": "2026-12-30",
+                },
+            },
+            "",
+        )
+        self.assertIn("Piquete 1", text)
+        self.assertIn("roçagem", text)
         self.assertIn("30/12/2026", text)
         self.assertIn("sim ou não", text)
 

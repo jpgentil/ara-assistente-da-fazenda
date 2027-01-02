@@ -162,6 +162,70 @@ class Handling(models.Model):
         super().save(*args, **kwargs)
 
 
+class Pasture(models.Model):
+    farm = models.ForeignKey(
+        Farm, on_delete=models.CASCADE, related_name="pastures", verbose_name="fazenda"
+    )
+    name = models.CharField("nome", max_length=80)
+
+    class Meta:
+        verbose_name = "pasto"
+        verbose_name_plural = "pastos"
+        constraints = [
+            models.UniqueConstraint(fields=["farm", "name"], name="unique_pasture_name_per_farm")
+        ]
+
+    def __str__(self):
+        return f"{self.name} — {self.farm}"
+
+
+class PastureWork(models.Model):
+    farm = models.ForeignKey(
+        Farm, on_delete=models.CASCADE, related_name="pasture_works", verbose_name="fazenda"
+    )
+    pasture = models.ForeignKey(
+        Pasture, on_delete=models.CASCADE, related_name="works", verbose_name="pasto"
+    )
+    lot = models.ForeignKey(
+        Lot,
+        on_delete=models.SET_NULL,
+        related_name="pasture_works",
+        verbose_name="lote",
+        null=True,
+        blank=True,
+    )
+    kind = models.CharField("manejo", max_length=40)
+    worked_on = models.DateField("data")
+    source_message = models.OneToOneField(
+        "messaging.InboundMessage",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="pasture_work",
+        verbose_name="mensagem",
+    )
+    created_at = models.DateTimeField("criado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "manejo de pasto"
+        verbose_name_plural = "manejos de pasto"
+        ordering = ["-worked_on", "-id"]
+
+    def __str__(self):
+        return f"{self.kind} — {self.pasture}"
+
+    def clean(self):
+        super().clean()
+        if self.pasture_id and self.farm_id and self.pasture.farm_id != self.farm_id:
+            raise ValidationError({"pasture": "Este pasto não é desta fazenda."})
+        if self.lot_id and self.farm_id and self.lot.farm_id != self.farm_id:
+            raise ValidationError({"lot": "Este lote não é desta fazenda."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
 class Vaccination(models.Model):
     farm = models.ForeignKey(
         Farm, on_delete=models.CASCADE, related_name="vaccinations", verbose_name="fazenda"

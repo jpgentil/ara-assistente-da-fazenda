@@ -31,6 +31,7 @@ from assistant.replies import (
     not_understood,
     parse_decimal_answer,
     parse_int_answer,
+    pasture_missing_on_farm,
     permission_denied,
     prompt_for,
     save_failed,
@@ -40,7 +41,17 @@ from assistant.replies import (
 from extraction.dates import parse_day_only, parse_relative_date
 from extraction.factory import get_extractor
 from extraction.schema import ExtractionError
-from herd.models import Expense, FarmPhoneSession, FarmUser, Handling, Lot, Vaccination, Weighing
+from herd.models import (
+    Expense,
+    FarmPhoneSession,
+    FarmUser,
+    Handling,
+    Lot,
+    Pasture,
+    PastureWork,
+    Vaccination,
+    Weighing,
+)
 from herd.permissions import can_record, can_view
 from herd.phones import normalize_phone
 from messaging.models import Conversation, InboundMessage
@@ -52,12 +63,15 @@ REQUIRED = {
     "weighing": ["lot_code", "weighed_on", "avg_weight_kg", "heads_weighed"],
     "vaccination": ["lot_code", "product", "applied_on", "next_dose_on"],
     "handling": ["lot_code", "kind", "done_on"],
+    "pasture": ["pasture_name", "work_kind", "worked_on"],
     "expense": ["category", "amount", "spent_on", "paid", "due_on"],
 }
+PASTURE_LOT_KINDS = frozenset({"entrada", "saída"})
 RECORD_BY_INTENT = {
     "weighing": Weighing,
     "vaccination": Vaccination,
     "handling": Handling,
+    "pasture": PastureWork,
     "expense": Expense,
 }
 
@@ -277,6 +291,30 @@ def _lot_by_code(user: FarmUser, code) -> Lot | None:
     return Lot.objects.filter(farm=user.farm, code=int(code)).first()
 
 
+def _pastures(user: FarmUser) -> list[Pasture]:
+    return list(Pasture.objects.filter(farm=user.farm).order_by("name", "id"))
+
+
+def _pasture_by_name(user: FarmUser, name) -> Pasture | None:
+    raw = str(name or "").strip()
+    if not raw:
+        return None
+    match = Pasture.objects.filter(farm=user.farm, name__iexact=raw).first()
+    if match:
+        return match
+    numbered = re.search(r"\b(?:piquete|pasto)\s+(\d+)\b", raw.lower())
+    if numbered:
+        return (
+            Pasture.objects.filter(
+                farm=user.farm, name__iexact=f"Piquete {numbered.group(1)}"
+            ).first()
+            or Pasture.objects.filter(
+                farm=user.farm, name__iexact=f"Pasto {numbered.group(1)}"
+            ).first()
+        )
+    return None
+
+
 def _advance(
     conversation: Conversation, user: FarmUser, inbound: InboundMessage, text: str, today: date
 ) -> str:
@@ -291,7 +329,8 @@ def _advance(
 
 def _extract(user: FarmUser, text: str, today: date):
     lots = [{"code": lot.code, "name": lot.name} for lot in _lots(user)]
-    return get_extractor().extract(text, today, lots)
+    pastures = [{"name": pasture.name} for pasture in _pastures(user)]
+    return get_extractor().extract(text, today, lots, pastures)
 
 
 def _handle_new(conversation, user, inbound, text, today) -> str:
@@ -413,6 +452,22 @@ def _handle_collecting(conversation, user, inbound, text, today) -> str:
                 inbound.status = InboundMessage.Status.NEEDS_INFO
                 return prompt_for("lot_confirm", lots[0].name if lots else "")
             fields["lot_code"] = code
+    elif field == "pasture_confirm":
+        pastures = _pastures(user)
+        if is_yes(text) and len(pastures) == 1:
+            fields["pasture_name"] = pastures[0].name
+        elif is_no(text):
+            conversation.pending_field = "pasture_name"
+            conversation.draft = {**draft, "fields": fields}
+            conversation.save()
+            inbound.status = InboundMessage.Status.NEEDS_INFO
+            return prompt_for("pasture_name")
+        else:
+            parsed = _parse_field("pasture_name", text, today)
+            if parsed is None:
+                inbound.status = InboundMessage.Status.NEEDS_INFO
+                return prompt_for("pasture_confirm", pastures[0].name if pastures else "")
+            fields["pasture_name"] = parsed
     else:
         parsed = _parse_field(field, text, today)
         if parsed is None:
@@ -454,6 +509,14 @@ def _normalize_draft(user, draft) -> dict:
         "uncertain": list(draft.get("uncertain") or []),
     }
     fields = draft["fields"]
+    intent = draft.get("intent")
+    if intent == "pasture" and fields.get("work_kind") not in PASTURE_LOT_KINDS:
+        fields.pop("lot_code", None)
+        fields.pop("lot_name", None)
+    if intent == "pasture" and fields.get("pasture_name"):
+        pasture = _pasture_by_name(user, fields.get("pasture_name"))
+        if pasture is not None and pasture.farm_id == user.farm_id:
+            fields["pasture_name"] = pasture.name
     lot = _lot_by_code(user, fields.get("lot_code"))
     if lot is not None and lot.farm_id == user.farm_id:
         fields["lot_code"] = lot.code
@@ -484,7 +547,36 @@ def _continue_draft(conversation, user, inbound, draft) -> str:
         inbound.status = InboundMessage.Status.NEEDS_INFO
         return lot_missing_on_farm()
 
+    if intent == "pasture" and fields.get("pasture_name"):
+        pasture = _pasture_by_name(user, fields.get("pasture_name"))
+        if pasture is None:
+            fields.pop("pasture_name", None)
+            draft["fields"] = fields
+            conversation.draft = draft
+            conversation.state = Conversation.State.COLLECTING
+            conversation.pending_field = "pasture_name"
+            conversation.source_message = conversation.source_message or inbound
+            conversation.save()
+            inbound.status = InboundMessage.Status.NEEDS_INFO
+            return pasture_missing_on_farm()
+        fields["pasture_name"] = pasture.name
+        draft["fields"] = fields
+
     missing = _missing_fields(intent, fields, draft.get("uncertain") or [])
+    if "pasture_name" in missing and not fields.get("pasture_name"):
+        pastures = _pastures(user)
+        conversation.draft = draft
+        conversation.state = Conversation.State.COLLECTING
+        conversation.source_message = conversation.source_message or inbound
+        inbound.status = InboundMessage.Status.NEEDS_INFO
+        if len(pastures) == 1:
+            conversation.pending_field = "pasture_confirm"
+            conversation.save()
+            return prompt_for("pasture_confirm", pastures[0].name)
+        conversation.pending_field = "pasture_name"
+        conversation.save()
+        return prompt_for("pasture_name")
+
     if "lot_code" in missing and not _has_lot_code(fields):
         lots = _lots(user)
         conversation.draft = draft
@@ -527,6 +619,8 @@ def _missing_fields(intent: str, fields: dict, uncertain: list) -> list[str]:
     required = list(REQUIRED.get(intent) or [])
     if intent == "expense" and fields.get("paid") is True:
         required = [name for name in required if name != "due_on"]
+    if intent == "pasture" and fields.get("work_kind") in PASTURE_LOT_KINDS:
+        required = ["lot_code", *required]
     missing = []
     for name in required:
         if name in uncertain or fields.get(name) in (None, ""):
@@ -582,7 +676,15 @@ def _parse_lot_answer(text: str):
 def _parse_field(field: str, text: str, today: date):
     if field == "lot_code":
         return _parse_lot_answer(text)
-    if field in {"weighed_on", "applied_on", "spent_on", "next_dose_on", "due_on", "done_on"}:
+    if field in {
+        "weighed_on",
+        "applied_on",
+        "spent_on",
+        "next_dose_on",
+        "due_on",
+        "done_on",
+        "worked_on",
+    }:
         parsed = parse_relative_date(text, today) or parse_day_only(text, today)
         return parsed.isoformat() if parsed else None
     if field in {"avg_weight_kg", "amount"}:
@@ -595,16 +697,37 @@ def _parse_field(field: str, text: str, today: date):
         if is_no(text):
             return False
         return None
-    if field in {"product", "category", "kind"}:
+    if field in {"product", "category", "kind", "work_kind", "pasture_name"}:
         value = text.strip()
-        if field == "kind" and (is_yes(value) or is_no(value)):
+        if field in {"kind", "work_kind", "pasture_name"} and (is_yes(value) or is_no(value)):
             return None
         if field in {"product", "kind"} and len(value) > 120:
             return None
         if field == "category" and len(value) > 80:
             return None
+        if field == "work_kind" and len(value) > 40:
+            return None
+        if field == "work_kind":
+            return _normalize_pasture_kind(value)
         return value or None
     return None
+
+
+def _normalize_pasture_kind(value: str) -> str | None:
+    lowered = (value or "").strip().lower()
+    if not lowered:
+        return None
+    mapping = {
+        "rocagem": "roçagem",
+        "roçagem": "roçagem",
+        "adubacao": "adubação",
+        "adubação": "adubação",
+        "reforma": "reforma",
+        "entrada": "entrada",
+        "saida": "saída",
+        "saída": "saída",
+    }
+    return mapping.get(lowered, value.strip())
 
 
 def _save_draft(conversation, user, inbound) -> str:
@@ -616,8 +739,17 @@ def _save_draft(conversation, user, inbound) -> str:
     fields = draft.get("fields") or {}
     missing = _missing_fields(intent, fields, draft.get("uncertain") or [])
     lot = _lot_by_code(user, fields.get("lot_code"))
-    lot_required = intent != "expense" or _has_lot_code(fields)
-    if missing or (lot_required and (lot is None or lot.farm_id != user.farm_id)):
+    pasture = _pasture_by_name(user, fields.get("pasture_name")) if intent == "pasture" else None
+    if intent == "pasture":
+        lot_required = fields.get("work_kind") in PASTURE_LOT_KINDS
+    else:
+        lot_required = intent != "expense" or _has_lot_code(fields)
+    pasture_missing = intent == "pasture" and (pasture is None or pasture.farm_id != user.farm_id)
+    if (
+        missing
+        or pasture_missing
+        or (lot_required and (lot is None or lot.farm_id != user.farm_id))
+    ):
         inbound.status = InboundMessage.Status.NEEDS_INFO
         return _continue_draft(conversation, user, inbound, draft)
 
@@ -650,6 +782,15 @@ def _save_draft(conversation, user, inbound) -> str:
                     lot=lot,
                     kind=fields["kind"],
                     done_on=date.fromisoformat(fields["done_on"]),
+                    source_message=source,
+                )
+            elif intent == "pasture":
+                PastureWork.objects.create(
+                    farm=user.farm,
+                    pasture=pasture,
+                    lot=lot,
+                    kind=fields["work_kind"],
+                    worked_on=date.fromisoformat(fields["worked_on"]),
                     source_message=source,
                 )
             elif intent == "expense":

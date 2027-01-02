@@ -99,3 +99,33 @@ class FakeExtractorTests(SimpleTestCase):
         self.assertEqual(result.intent, "handling")
         self.assertEqual(result.fields["kind"], "vermifugação")
         self.assertNotIn("done_on", result.fields)
+
+    def test_pasture_mowing_does_not_invent_missing_fields(self):
+        result = self.extract("Rocei o piquete 1 hoje")
+        self.assertEqual(result.intent, "pasture")
+        self.assertEqual(result.fields["pasture_name"], "piquete 1")
+        self.assertEqual(result.fields["work_kind"], "roçagem")
+        self.assertEqual(result.fields["worked_on"], "2026-12-30")
+        self.assertNotIn("lot_code", result.fields)
+
+    def test_pasture_entry_keeps_cited_lot(self):
+        result = self.extract("Coloquei o lote 1 no piquete 1 hoje")
+        self.assertEqual(result.intent, "pasture")
+        self.assertEqual(result.fields["work_kind"], "entrada")
+        self.assertEqual(result.fields["lot_code"], 1)
+        self.assertEqual(result.fields["pasture_name"], "piquete 1")
+
+    def test_pasture_without_kind_does_not_invent_kind(self):
+        result = self.extract("Manejo do piquete 1 hoje")
+        self.assertEqual(result.intent, "pasture")
+        self.assertEqual(result.fields["pasture_name"], "piquete 1")
+        self.assertNotIn("work_kind", result.fields)
+
+    def test_cattle_pasture_change_is_not_pasture_work(self):
+        result = self.extract("Troquei o lote 1 de pasto hoje")
+        self.assertEqual(result.intent, "handling")
+        self.assertEqual(result.fields["kind"], "troca de pasto")
+        moved = self.extract("Mudei o lote 1 de pasto hoje")
+        self.assertEqual(moved.intent, "handling")
+        self.assertEqual(moved.fields["kind"], "troca de pasto")
+        self.assertNotIn("pasture_name", moved.fields)

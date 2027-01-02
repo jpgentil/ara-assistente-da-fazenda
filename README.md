@@ -108,6 +108,8 @@ Chaves ficam só no ambiente. Veja `.env.example`.
 - `Vacinei o lote 1 ontem contra clostridiose, reforço daqui a 30 dias`
 - `Fiz o manejo do lote 1 hoje`
 - `Vermifuguei o lote 1 hoje`
+- `Rocei o piquete 1 hoje`
+- `Coloquei o lote 1 no piquete 1 hoje`
 
 Se faltar um dado, o assistente pergunta. `vence dia 10` vira a data completa na confirmação, e o registro só entra depois do `sim`.
 
@@ -121,8 +123,8 @@ Se o cadastro não informar o papel, o primeiro usuário da fazenda vira dono e 
 
 No WhatsApp, nesta fase:
 
-- Dono e gerente registram pesagem, vacina, manejo e despesa, e consultam totais e listas de despesa da fazenda.
-- Funcionário registra pesagem, vacina, manejo e despesa. Na confirmação, vê o valor que acabou de informar. Não vê total, lista nem resumo financeiro. A resposta é `Você não pode fazer isso nesta fazenda. Fale com o responsável.`
+- Dono e gerente registram pesagem, vacina, manejo, manejo de pasto e despesa, e consultam totais e listas de despesa da fazenda.
+- Funcionário registra pesagem, vacina, manejo, manejo de pasto e despesa. Na confirmação, vê o valor que acabou de informar. Não vê total, lista nem resumo financeiro. A resposta é `Você não pode fazer isso nesta fazenda. Fale com o responsável.`
 
 Telefone sem vínculo ativo ouve `Não encontrei este telefone. Fale com o responsável da fazenda.` e não grava nada.
 

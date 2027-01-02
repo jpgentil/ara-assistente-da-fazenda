@@ -7,12 +7,14 @@ from herd.permissions import (
     INTENT_VIEW_ACTION,
     RECORD_EXPENSE,
     RECORD_HANDLING,
+    RECORD_PASTURE,
     RECORD_VACCINATION,
     RECORD_WEIGHING,
     ROLE_ACTIONS,
     VIEW_AMOUNTS,
     VIEW_EXPENSE,
     VIEW_HANDLING,
+    VIEW_PASTURE,
     VIEW_VACCINATION,
     VIEW_WEIGHING,
     allowed,
@@ -40,10 +42,12 @@ class PermissionMatrixTests(SimpleTestCase):
                     RECORD_WEIGHING,
                     RECORD_VACCINATION,
                     RECORD_HANDLING,
+                    RECORD_PASTURE,
                     RECORD_EXPENSE,
                     VIEW_WEIGHING,
                     VIEW_VACCINATION,
                     VIEW_HANDLING,
+                    VIEW_PASTURE,
                     VIEW_EXPENSE,
                     VIEW_AMOUNTS,
                 }
@@ -55,10 +59,12 @@ class PermissionMatrixTests(SimpleTestCase):
             RECORD_WEIGHING,
             RECORD_VACCINATION,
             RECORD_HANDLING,
+            RECORD_PASTURE,
             RECORD_EXPENSE,
             VIEW_WEIGHING,
             VIEW_VACCINATION,
             VIEW_HANDLING,
+            VIEW_PASTURE,
             VIEW_EXPENSE,
             VIEW_AMOUNTS,
         ):
@@ -69,10 +75,12 @@ class PermissionMatrixTests(SimpleTestCase):
             RECORD_WEIGHING,
             RECORD_VACCINATION,
             RECORD_HANDLING,
+            RECORD_PASTURE,
             RECORD_EXPENSE,
             VIEW_WEIGHING,
             VIEW_VACCINATION,
             VIEW_HANDLING,
+            VIEW_PASTURE,
         ):
             self.assertTrue(allowed("worker", action), action)
         for action in (VIEW_EXPENSE, VIEW_AMOUNTS):
@@ -91,6 +99,8 @@ class PermissionMatrixTests(SimpleTestCase):
         self.assertTrue(can_record("worker", "weighing"))
         self.assertTrue(can_record("worker", "vaccination"))
         self.assertTrue(can_record("worker", "handling"))
+        self.assertTrue(can_record("worker", "pasture"))
+        self.assertTrue(can_view("worker", "pasture"))
         self.assertTrue(can_view("manager", "expense"))
         self.assertFalse(can_view("worker", "expense"))
         self.assertTrue(can_view("worker", "weighing"))
