@@ -51,7 +51,7 @@ def assign_role_for_new_membership(user: FarmUser) -> None:
 def save_new_membership(user: FarmUser, *args, **kwargs) -> None:
     auto_role = not user.role
     last_error = None
-    for attempt in range(8):
+    for attempt in range(16):
         if auto_role:
             user.role = ""
         try:
