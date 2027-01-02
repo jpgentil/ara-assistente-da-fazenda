@@ -100,7 +100,7 @@ class FakeExtractor(Extractor):
                 fields["kind"] = handling_kind
 
         lot_code = _affirmed_lot_code(lowered)
-        if lot_code:
+        if lot_code is not None:
             fields["lot_code"] = lot_code
 
         event_date = parse_relative_date(text, today)

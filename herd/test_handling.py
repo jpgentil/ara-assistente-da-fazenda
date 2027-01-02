@@ -143,6 +143,30 @@ class HandlingAssistantTests(TestCase):
         self.assertIn("De qual lote", reply)
         self.assertEqual(Handling.objects.count(), 0)
 
+    def test_lot_zero_is_missing_and_does_not_suggest_another_lot(self):
+        reply = send("Vermifuguei o lote 0 hoje", "hz-1")
+        self.assertIn("Não achei esse lote nesta fazenda", reply)
+        self.assertNotIn("Foi no Lote 1", reply)
+        self.assertEqual(Handling.objects.count(), 0)
+
+        reply = send("lote 1", "hz-2")
+        self.assertIn("manejo do Lote 1", reply)
+        send("sim", "hz-3")
+        handling = Handling.objects.get()
+        self.assertEqual(handling.lot, self.lot)
+
+    def test_oversized_handling_kind_does_not_save_or_crash(self):
+        send("Fiz o manejo do lote 1 hoje", "ho-1")
+        reply = send("x" * 130, "ho-2")
+        self.assertNotIn("Confirma?", reply)
+        self.assertEqual(Handling.objects.count(), 0)
+
+        reply = send("vermifugação", "ho-3")
+        self.assertIn("vermifugação", reply)
+        send("sim", "ho-4")
+        handling = Handling.objects.get()
+        self.assertEqual(handling.kind, "vermifugação")
+
     def test_unknown_lot_is_asked_and_not_saved(self):
         reply = send("Vermifuguei o lote 99 hoje", "hu-1")
         self.assertIn("Não achei esse lote nesta fazenda", reply)

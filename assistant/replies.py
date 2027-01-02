@@ -123,6 +123,10 @@ def extraction_failed() -> str:
     return "Não consegui entender agora. Pode repetir?"
 
 
+def save_failed() -> str:
+    return "Não consegui salvar. Pode repetir?"
+
+
 def ask_correction() -> str:
     return "Não salvei. O que devo corrigir?"
 
