@@ -1,3 +1,4 @@
 Django==5.2.20
+dj-database-url==3.2.0
 python-dotenv==1.2.5
 psycopg[binary]==3.3.11

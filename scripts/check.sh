@@ -23,6 +23,7 @@ export TRANSCRIPTION_PROVIDER="${TRANSCRIPTION_PROVIDER:-fake}"
 DJANGO_DEBUG=0 \
   DJANGO_SECRET_KEY="ci-deploy-check-secret-key-with-enough-length-0123456789" \
   DJANGO_ALLOWED_HOSTS="example.com" \
+  DATABASE_URL="postgres://ci:ci@127.0.0.1:5432/ci" \
   WEBHOOK_TOKEN="ci-only-webhook-token" \
   WHATSAPP_VERIFY_TOKEN="ci-only-verify-token" \
   WHATSAPP_APP_SECRET="ci-only-app-secret" \
