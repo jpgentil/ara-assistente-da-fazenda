@@ -13,6 +13,16 @@ jobs:
   check:
     name: Check
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: farm
+          POSTGRES_PASSWORD: farm
+          POSTGRES_DB: farm_assistant
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -43,3 +53,14 @@ jobs:
         run: |
           export PATH="/tmp/gitleaks-bin:${PATH}"
           ./scripts/check.sh
+
+      - name: Run the suite against PostgreSQL
+        env:
+          DJANGO_SECRET_KEY: ci-only-not-a-secret
+          DJANGO_DEBUG: "1"
+          EXTRACTION_PROVIDER: fake
+          TRANSCRIPTION_PROVIDER: fake
+          DATABASE_URL: postgres://farm:farm@127.0.0.1:5432/farm_assistant
+        run: |
+          python manage.py migrate --noinput
+          python manage.py test

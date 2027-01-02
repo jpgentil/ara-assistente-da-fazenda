@@ -1,8 +1,8 @@
 import os
 import secrets
 from pathlib import Path
-from urllib.parse import urlparse
 
+import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
@@ -70,25 +70,44 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+DATABASE_SSLMODE = os.environ.get("DATABASE_SSLMODE", "").strip()
 if DATABASE_URL:
-    parsed = urlparse(DATABASE_URL)
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": parsed.path.lstrip("/"),
-            "USER": parsed.username or "",
-            "PASSWORD": parsed.password or "",
-            "HOST": parsed.hostname or "",
-            "PORT": str(parsed.port or ""),
-        }
-    }
-else:
+    try:
+        database = dj_database_url.parse(DATABASE_URL)
+    except ValueError as exc:
+        raise ImproperlyConfigured(
+            "DATABASE_URL is invalid. Fix: use a postgres:// URL with encoded credentials."
+        ) from exc
+    engine = database.get("ENGINE", "")
+    if not DEBUG and engine != "django.db.backends.postgresql":
+        raise ImproperlyConfigured(
+            "DATABASE_URL must point to PostgreSQL when DJANGO_DEBUG is off. "
+            "Fix: set a postgres:// or postgresql:// URL."
+        )
+    if engine == "django.db.backends.postgresql":
+        options = dict(database.get("OPTIONS") or {})
+        sslmode = str(options.get("sslmode") or DATABASE_SSLMODE or "").strip()
+        if not sslmode and not DEBUG:
+            sslmode = "require"
+        if sslmode:
+            options["sslmode"] = sslmode
+        if options:
+            database["OPTIONS"] = options
+        else:
+            database.pop("OPTIONS", None)
+    DATABASES = {"default": database}
+elif DEBUG:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
         }
     }
+else:
+    raise ImproperlyConfigured(
+        "DATABASE_URL must be set when DJANGO_DEBUG is off. "
+        "Fix: set a postgres:// or postgresql:// URL in the environment."
+    )
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
