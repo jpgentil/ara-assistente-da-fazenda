@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 
@@ -13,6 +14,7 @@ from assistant.expense_query import (
     parse_expense_query,
     question_kind,
 )
+from assistant.external import ExternalCallNeeded, ExternalCalls, Extract, Transcribe
 from assistant.replies import (
     ask_again,
     ask_correction,
@@ -42,16 +44,15 @@ from assistant.replies import (
     unknown_phone,
 )
 from extraction.dates import parse_expected_date, parse_past_date, parse_past_day
-from extraction.factory import get_extractor
 from extraction.schema import EXPECTED_DATE_FIELDS, ExtractionError
 from herd.models import Expense, FarmPhoneSession, FarmUser, Lot, Vaccination, Weighing
 from herd.permissions import can_record, can_view
 from herd.phones import normalize_phone
 from messaging.models import Conversation, InboundMessage
-from messaging.types import InternalMessage
+from messaging.types import AudioInput, InternalMessage
 from transcription.base import TranscriptionError
-from transcription.factory import get_transcriber
 
+MAX_ROUNDS = 5
 REQUIRED = {
     "weighing": ["lot_code", "weighed_on", "avg_weight_kg", "heads_weighed"],
     "vaccination": ["lot_code", "product", "applied_on", "next_dose_on"],
@@ -60,8 +61,14 @@ REQUIRED = {
 
 
 def handle_inbound(message: InternalMessage, today: date | None = None) -> str:
-    today = today or clock.today()
-    inbound, created = InboundMessage.objects.get_or_create(
+    inbound, created = receive(message)
+    return answer(
+        inbound.pk, today or clock.today(), message.audio, ExternalCalls(), redelivered=not created
+    )
+
+
+def receive(message: InternalMessage) -> tuple[InboundMessage, bool]:
+    return InboundMessage.objects.get_or_create(
         external_id=message.external_id,
         defaults={
             "phone": normalize_phone(message.phone),
@@ -69,19 +76,44 @@ def handle_inbound(message: InternalMessage, today: date | None = None) -> str:
             "audio_ref": message.audio.external_id if message.audio else "",
         },
     )
-    if inbound.reply_text:
-        return inbound.reply_text
+
+
+def answer(
+    pk: int,
+    today: date,
+    audio: AudioInput | None,
+    calls: ExternalCalls,
+    redelivered: bool = False,
+    on_reply: Callable[[InboundMessage], None] | None = None,
+) -> str:
     try:
-        with transaction.atomic():
-            return _reply_once(inbound.pk, message, today, redelivered=not created)
+        for _ in range(MAX_ROUNDS):
+            try:
+                with transaction.atomic():
+                    return _reply_once(pk, today, audio, calls, redelivered, on_reply)
+            except ExternalCallNeeded as needed:
+                call = needed.call
+            calls.make(call)
+        raise RuntimeError("The message kept asking for external calls.")
     except Exception:
-        InboundMessage.objects.filter(pk=inbound.pk, reply_text="").update(
+        InboundMessage.objects.filter(pk=pk, reply_text="").update(
             status=InboundMessage.Status.FAILED
         )
         raise
 
 
-def _reply_once(pk: int, message: InternalMessage, today: date, redelivered: bool) -> str:
+def give_up(pk: int, on_reply: Callable[[InboundMessage], None]) -> None:
+    with transaction.atomic():
+        inbound = InboundMessage.objects.select_for_update().get(pk=pk)
+        if inbound.reply_text:
+            return
+        inbound.status = InboundMessage.Status.FAILED
+        inbound.reply_text = ask_to_repeat()
+        inbound.save(update_fields=["reply_text", "status"])
+        on_reply(inbound)
+
+
+def _reply_once(pk, today, audio, calls, redelivered, on_reply) -> str:
     inbound = InboundMessage.objects.select_for_update().get(pk=pk)
     if inbound.reply_text:
         return inbound.reply_text
@@ -89,7 +121,7 @@ def _reply_once(pk: int, message: InternalMessage, today: date, redelivered: boo
         inbound.status = InboundMessage.Status.FAILED
         inbound.reply_text = ask_to_repeat()
     else:
-        inbound.reply_text = _process(inbound, message, today)
+        inbound.reply_text = _process(inbound, audio, today, calls)
     inbound.save(
         update_fields=[
             "reply_text",
@@ -100,6 +132,8 @@ def _reply_once(pk: int, message: InternalMessage, today: date, redelivered: boo
             "original_text",
         ]
     )
+    if on_reply:
+        on_reply(inbound)
     return inbound.reply_text
 
 
@@ -185,16 +219,18 @@ def _deny_unless_allowed(user: FarmUser, intent: str, conversation, inbound) -> 
     return permission_denied()
 
 
-def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> str:
+def _process(
+    inbound: InboundMessage, audio: AudioInput | None, today: date, calls: ExternalCalls
+) -> str:
     memberships = _memberships(inbound.phone)
     if not memberships:
         inbound.status = InboundMessage.Status.IGNORED
         return unknown_phone()
 
-    text = (message.text or "").strip()
-    if not text and message.audio:
+    text = inbound.original_text.strip()
+    if not text and audio:
         try:
-            text = get_transcriber().transcribe(message.audio)
+            text = calls.result(Transcribe(audio))
             inbound.transcription = text
         except TranscriptionError:
             inbound.status = InboundMessage.Status.FAILED
@@ -225,7 +261,7 @@ def _process(inbound: InboundMessage, message: InternalMessage, today: date) -> 
         return query_reply
 
     conversation, _ = Conversation.objects.select_for_update().get_or_create(farm_user=user)
-    return _advance(conversation, user, inbound, text, today)
+    return _advance(conversation, user, inbound, text, today, calls)
 
 
 def _handle_financial_query(
@@ -290,25 +326,30 @@ def _lot_by_code(user: FarmUser, code) -> Lot | None:
 
 
 def _advance(
-    conversation: Conversation, user: FarmUser, inbound: InboundMessage, text: str, today: date
+    conversation: Conversation,
+    user: FarmUser,
+    inbound: InboundMessage,
+    text: str,
+    today: date,
+    calls: ExternalCalls,
 ) -> str:
     if conversation.state == Conversation.State.CONFIRMING:
         return _handle_confirmation(conversation, user, inbound, text)
     if conversation.state == Conversation.State.CORRECTING:
-        return _handle_correction(conversation, user, inbound, text, today)
+        return _handle_correction(conversation, user, inbound, text, today, calls)
     if conversation.state == Conversation.State.COLLECTING:
         return _handle_collecting(conversation, user, inbound, text, today)
-    return _handle_new(conversation, user, inbound, text, today)
+    return _handle_new(conversation, user, inbound, text, today, calls)
 
 
-def _extract(user: FarmUser, text: str, today: date):
-    lots = [{"code": lot.code, "name": lot.name} for lot in _lots(user)]
-    return get_extractor().extract(text, today, lots)
+def _extract(user: FarmUser, text: str, today: date, calls: ExternalCalls):
+    lots = tuple((lot.code, lot.name) for lot in _lots(user))
+    return calls.result(Extract(text, today, lots))
 
 
-def _handle_new(conversation, user, inbound, text, today) -> str:
+def _handle_new(conversation, user, inbound, text, today, calls) -> str:
     try:
-        extraction = _extract(user, text, today)
+        extraction = _extract(user, text, today, calls)
     except ExtractionError:
         inbound.status = InboundMessage.Status.FAILED
         return extraction_failed()
@@ -333,9 +374,9 @@ def _handle_new(conversation, user, inbound, text, today) -> str:
     return _continue_draft(conversation, user, inbound, draft)
 
 
-def _handle_correction(conversation, user, inbound, text, today) -> str:
+def _handle_correction(conversation, user, inbound, text, today, calls) -> str:
     try:
-        extraction = _extract(user, text, today)
+        extraction = _extract(user, text, today, calls)
     except ExtractionError:
         inbound.status = InboundMessage.Status.FAILED
         return extraction_failed()

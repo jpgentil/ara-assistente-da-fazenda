@@ -15,6 +15,9 @@ Read `README.md` before changing behavior. Run `./scripts/check.sh` before openi
 | Duplicate messages are idempotent | `herd.tests.Phase1AssistantTests.test_duplicate_external_id_does_not_create_two_records` |
 | A message that fails leaves nothing half done and is processed when it is delivered again, unless the conversation already moved on | `herd.test_delivery.DeliveryTests` |
 | Messages from one person are handled one at a time | `herd.test_delivery.SimultaneousDeliveryTests` on PostgreSQL |
+| No external call while a database transaction is open; ask for it through `assistant.external.ExternalCalls` | `assistant.http.urlopen_https` and `tests.unit.test_external_calls` |
+| The WhatsApp webhook only stores the message and its job; AI calls and replies run in the worker, without holding a connection | `tests.unit.test_message_queue` on PostgreSQL |
+| Queued messages from one person keep their order, and a dead worker loses or repeats no record | `tests.unit.test_message_queue` on PostgreSQL |
 | A value the database cannot store is asked again before the confirmation | `herd.test_delivery.DeliveryTests.test_value_that_does_not_fit_is_asked_again_before_the_confirmation` |
 | One open pull request at a time may change the conversation flow; do not stack pull requests | Review |
 | Secrets only in environment variables | Gitleaks in `./scripts/check.sh` |

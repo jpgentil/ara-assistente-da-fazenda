@@ -7,7 +7,12 @@ from django.conf import settings
 
 from assistant.http import urlopen_https
 from extraction.base import Extractor
-from extraction.schema import Extraction, ExtractionError, validate_extraction
+from extraction.schema import (
+    Extraction,
+    ExtractionError,
+    ExtractionUnavailable,
+    validate_extraction,
+)
 
 SYSTEM_PROMPT = """Você extrai dados de mensagens de fazendeiros.
 Responda só com JSON neste formato:
@@ -70,9 +75,9 @@ class OpenAIExtractor(Extractor):
                 payload = json.loads(response.read().decode("utf-8"))
             content = payload["choices"][0]["message"]["content"]
             parsed = json.loads(content)
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise ExtractionUnavailable("extraction provider is unavailable") from exc
         except (
-            urllib.error.URLError,
-            TimeoutError,
             KeyError,
             IndexError,
             ValueError,

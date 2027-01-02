@@ -6,12 +6,14 @@ from django.core.management import call_command
 from django.test import LiveServerTestCase, override_settings
 
 from herd.models import Expense, Vaccination
+from messaging.models import InboundMessage
 from tests.dynamic.http import (
     BrowserSession,
     request_json,
     request_text,
     request_text_with_content_type,
 )
+from tests.queue import empty_queue, work_the_queue
 
 APP_SECRET = "test-app-secret"
 
@@ -111,6 +113,7 @@ class LiveSimulatorTests(LiveServerTestCase):
 
 class LiveWhatsAppWebhookTests(LiveServerTestCase):
     def setUp(self):
+        empty_queue()
         call_command("seed_demo", verbosity=0)
 
     @override_settings(
@@ -161,5 +164,7 @@ class LiveWhatsAppWebhookTests(LiveServerTestCase):
         )
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"])
-        self.assertIn("clostridiose", body["replies"][0]["reply"])
+        work_the_queue()
+        reply = InboundMessage.objects.get(external_id="wamid.live.1").reply_text
+        self.assertIn("clostridiose", reply)
         self.assertEqual(Vaccination.objects.count(), 0)

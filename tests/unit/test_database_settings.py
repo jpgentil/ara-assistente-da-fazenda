@@ -3,7 +3,8 @@ import os
 import subprocess
 import sys
 
-from django.test import SimpleTestCase
+from django.core.management import CommandError, call_command
+from django.test import SimpleTestCase, override_settings
 
 PRINT_DATABASE = (
     "import json, django;"
@@ -120,6 +121,23 @@ class DatabaseSettingsTests(SimpleTestCase):
                 self.assertIn("sslmode", combined)
                 self.assertNotIn('"sslmode": "disable"', combined)
                 self.assertNotIn('"sslmode": "prefer"', combined)
+
+    def test_postgres_uses_the_queue_and_a_pool_sized_by_the_environment(self):
+        database = self.load_database(
+            {
+                **PRODUCTION_ENV,
+                "DATABASE_URL": "postgres://farm:farm@db.example:5432/farm_assistant",
+                "DATABASE_POOL_SIZE": "7",
+            }
+        )
+        self.assertEqual(database["OPTIONS"]["pool"]["max_size"], 7)
+
+    def test_worker_without_postgres_says_how_to_fix_it(self):
+        with (
+            override_settings(MESSAGE_QUEUE=False),
+            self.assertRaisesMessage(CommandError, "DATABASE_URL"),
+        ):
+            call_command("process_messages")
 
     def test_url_credentials_are_decoded(self):
         database = self.load_database(

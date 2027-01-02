@@ -9,6 +9,7 @@ from django.db import IntegrityError, connection
 from django.test import TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 
 from assistant.service import handle_inbound
+from extraction.factory import get_extractor
 from herd.models import Expense, Vaccination, Weighing
 from messaging.adapters import InternalAdapter
 from messaging.models import Conversation, InboundMessage
@@ -18,7 +19,7 @@ TODAY = date(2027, 1, 2)
 PHONE = "5595991000001"
 DIESEL = "Gastei 300 reais de diesel hoje, já paguei"
 SALT = "Gastei 50 reais de sal hoje, já paguei"
-BREAK_EXTRACTION = "assistant.service.get_extractor"
+BREAK_EXTRACTION = "assistant.external.get_extractor"
 
 
 def send(external_id, text):
@@ -59,6 +60,21 @@ class DeliveryTests(TestCase):
         self.assertEqual(send("m2", "sim"), reply)
         self.assertEqual(send("m2", "sim"), reply)
         self.assertEqual(Expense.objects.count(), 0)
+
+    def test_message_that_changes_during_the_ai_call_is_decided_again(self):
+        extractor = get_extractor()
+
+        class Interrupted:
+            def extract(self, text, today, lots):
+                if text == DIESEL:
+                    send("m2", SALT)
+                return extractor.extract(text, today, lots)
+
+        with patch(BREAK_EXTRACTION, return_value=Interrupted()):
+            reply = send("m1", DIESEL)
+        self.assertEqual(reply, "Responda sim para salvar ou não para corrigir.")
+        send("m3", "sim")
+        self.assertEqual(Expense.objects.get().amount, 50)
 
     def test_saved_is_only_said_when_the_record_exists(self):
         send("m1", DIESEL)
@@ -123,7 +139,7 @@ class DeliveryTests(TestCase):
                 self.assertEqual(model.objects.count(), before + 1)
 
 
-@override_settings(WHATSAPP_APP_SECRET=APP_SECRET)
+@override_settings(WHATSAPP_APP_SECRET=APP_SECRET, MESSAGE_QUEUE=False)
 class WhatsAppBatchTests(TestCase):
     def setUp(self):
         call_command("seed_demo", verbosity=0)
@@ -146,10 +162,10 @@ class WhatsAppBatchTests(TestCase):
 
         real = service._advance
 
-        def flaky(conversation, user, inbound, text, today):
+        def flaky(conversation, user, inbound, text, today, calls):
             if text == "quebra":
                 raise RuntimeError("down")
-            return real(conversation, user, inbound, text, today)
+            return real(conversation, user, inbound, text, today, calls)
 
         with patch("assistant.service._advance", side_effect=flaky):
             response = self.post()
